@@ -657,7 +657,54 @@ export function drawCaption(ctx: CanvasRenderingContext2D, W: number, H: number,
 
 export function drawCaptions(ctx: CanvasRenderingContext2D, W: number, H: number, t: number, p: Project) {
   const ratio: Ratio = ratioOfWH(W, H);
-  for (const c of activeCaptions(p, t)) drawCaption(ctx, W, H, t, c, styleFor(p, ratio, c));
+  for (const c of activeCaptions(p, t)) {
+    const st = styleFor(p, ratio, c);
+    drawCaption(ctx, W, H, t, c, st);
+    if (c.chord && c.id !== TAB_ID && !getFx(p).chordNextOff) {
+      const n = nextChord(p, c);
+      if (n) drawChordNext(ctx, W, H, t, c, n, st);
+    }
+  }
+}
+
+/** c 다음에 나오는 코드표 (c가 끝날 즈음이나 그 뒤에 시작하는 것 중 가장 먼저) */
+export function nextChord(p: Project, c: Caption): Caption | null {
+  let best: Caption | null = null;
+  for (const x of p.captions || []) {
+    if (!x.chord || x.id === c.id || x.start < c.end - 0.05 || !x.text.trim()) continue;
+    if (!best || x.start < best.start) best = x;
+  }
+  return best;
+}
+
+/** 다음 코드 미리 보기: 지금 코드표 오른쪽 위에 작게 ('다음' 표시) — 지금 코드표와 같이 나타나고 사라짐 · 오른쪽에 자리가 없으면 아래에 */
+export const NEXT_K = 0.42;
+export function nextChordGeom(W: number, H: number, c: Caption, n: Caption, st: CaptionStyle) {
+  const g = chordGeom(W, H, st, chordVoicing(c), c.chord!.name);
+  const nst0 = { x: 0, y: 0, size: st.size * NEXT_K };
+  const g0 = chordGeom(W, H, nst0, chordVoicing(n), n.chord!.name);
+  const gap = g.gh * 0.2;
+  let bx = g.x + g.w + gap, by = g.gy - (g0.gy - g0.y);   // 지판 윗선을 맞춤
+  if (bx + g0.w > W * 0.98) { bx = g.gx - (g0.gx - g0.x); by = g.y + g.h + gap * 0.6; }   // 오른쪽이 모자라면 아래로
+  return { st: { ...st, x: (bx - g0.x) / W, y: (by - g0.y) / H, size: nst0.size }, box: { x: bx, y: by, w: g0.w, h: g0.h }, gh: g0.gh };
+}
+function drawChordNext(ctx: CanvasRenderingContext2D, W: number, H: number, t: number, c: Caption, n: Caption, st: CaptionStyle) {
+  const q = nextChordGeom(W, H, c, n, st);
+  ctx.save();
+  ctx.globalAlpha *= 0.85;
+  // 지금 코드표와 같이 나타나고 사라지게 (시작·끝은 지금 코드표 것)
+  drawCaption(ctx, W, H, t, { ...n, id: n.id + '·next', start: c.start, end: c.end }, q.st);
+  // '다음' 표시
+  const a = Math.max(0, Math.min(1, (t - c.start) / 0.15, (c.end - t) / 0.12));
+  if (a > 0) {
+    const fs = Math.max(10, q.gh * 0.3);
+    ctx.globalAlpha = 0.85 * a;
+    ctx.font = `700 ${fs}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = fs * 0.4;
+    ctx.fillStyle = '#fff';
+    ctx.fillText('다음 ›', q.box.x, q.box.y - fs * 0.15);
+  }
+  ctx.restore();
 }
 
 /** 추출 전에 자막 폰트를 미리 받아두기 */

@@ -1845,7 +1845,8 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
             onChange={d => selChord && updateCaption(selChord.id, { chord: d, text: d.name || '코드' })}
             onSaveLib={d => saveChordLib([...chordLib, editableOf(d)])} onRemoveLib={i => saveChordLib(chordLib.filter((_, k) => k !== i))}
             onSize={s => setChordPos({ size: s })} onResetPos={() => setChordPos(null)} onDelete={() => selChord && deleteCaption(selChord.id)}
-            onClose={() => setChordOpen(false)} />
+            onClose={() => setChordOpen(false)}
+            nextOn={!fx.chordNextOff} onNextOn={on => setFx({ chordNextOff: !on })} />
   );
   return (
     <div className={`app${vertUI ? ' vert' : ''}${ratio === '4:5' ? ' r45' : ''}${split ? ' split' : (studioOpen || chordOpen) ? ' cap-on' : ''}`}>

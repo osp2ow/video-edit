@@ -85,6 +85,8 @@ interface Props {
   onDelete: () => void;
   onClose?: () => void;
   disabled: boolean;
+  nextOn?: boolean;                            // 다음 코드 작게 미리 보기
+  onNextOn?: (on: boolean) => void;
 }
 
 export function ChordPanel(p: Props) {
@@ -98,6 +100,10 @@ export function ChordPanel(p: Props) {
         {p.onClose && <button type="button" className="btn ghost sm" onClick={p.onClose}>닫기</button>}
       </div>
       <button type="button" className="btn accent sm" disabled={p.disabled} onClick={p.onNew}>+ 새 코드표</button>
+      {p.onNextOn && (
+        <label className="switch small"><input id="chord-next" type="checkbox" checked={!!p.nextOn} onChange={e => p.onNextOn!(e.target.checked)} />
+          <span>다음 코드 미리 보기 <span className="dim">(지금 코드표 옆에 작게)</span></span></label>
+      )}
       {data ? (
         <div className="subbox">
           <div className="field">

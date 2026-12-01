@@ -1,0 +1,44 @@
+// 다음 코드 미리 보기: 코드표 C 다음에 G → C가 보일 때 오른쪽에 작은 G('다음 ›') · 끄면 사라짐 · 마지막 코드표엔 없음
+// 사용법: node test/chordnext.mjs 영상.mp4 [폴더]
+import { chromium } from 'playwright-core';
+const [V, OUT] = process.argv.slice(2);
+const NM = new URL('../node_modules', import.meta.url).pathname;
+const map = { 'react.production.min.js': NM + '/react/umd/react.production.min.js', 'react-dom.production.min.js': NM + '/react-dom/umd/react-dom.production.min.js', 'pdf.min.js': NM + '/pdfjs-dist/build/pdf.min.js', 'pdf.worker.min.js': NM + '/pdfjs-dist/build/pdf.worker.min.js' };
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell' });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+const logs = []; page.on('pageerror', e => logs.push('PAGEERROR ' + e.message));
+await page.route('**/*', r => { const u = r.request().url(); const f = Object.keys(map).find(k => u.endsWith('/' + k)); if (f) return r.fulfill({ path: map[f], contentType: 'application/javascript' }); if (u.includes('fonts.g') || u.includes('jsdelivr')) return r.abort(); return r.continue(); });
+await page.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
+const ok = (n, c) => console.log(c ? 'ok  ' : 'FAIL', n);
+await page.setInputFiles('#f-video', V);
+await page.waitForFunction(() => /자동 감지|분석 완료|읽지 못했/.test(document.querySelector('.status')?.textContent || ''), null, { timeout: 60000 });
+await page.click('.seg >> text=9:16'); await page.waitForTimeout(200);
+if (await page.locator('.chord-fold').count()) await page.click('.chord-fold');
+if (await page.locator('.chord-tab').count()) await page.click('.chord-tab');
+const T = () => window.__pveTransport;
+const seek = async t => { await page.evaluate(t => window.__pveTransport.seek(t), t); await page.waitForTimeout(350); };
+await seek(2.1); await page.click('#chord-panel >> text=+ 새 코드표'); await page.fill('#chord-name', 'C'); await page.waitForTimeout(200);
+const caps0 = await page.evaluate(() => window.__pveTransport.getProject().captions);
+const c1 = caps0[0];
+await seek(c1.end + 0.05); await page.click('#chord-panel >> text=+ 새 코드표'); await page.fill('#chord-name', 'G'); await page.waitForTimeout(200);
+const caps = await page.evaluate(() => window.__pveTransport.getProject().captions);
+console.log(JSON.stringify(caps.map(c => [c.text, +c.start.toFixed(2), +c.end.toFixed(2)])));
+ok('two chord cards placed back to back', caps.length === 2 && Math.abs(caps[1].start - caps[0].end) < 0.06);
+ok('toggle on by default', await page.locator('#chord-next').isChecked());
+const shot = () => page.evaluate(() => { const c = document.querySelector('canvas.stage'); return Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.filter((_, i) => i % 32 === 0)); });
+const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 40) n++; return n; };
+await seek((caps[0].start + caps[0].end) / 2);
+const on = await shot();
+if (OUT) await page.locator('canvas.stage').screenshot({ path: OUT + '/next_on.png' });
+await page.click('#chord-next'); await page.waitForTimeout(300);
+const off = await shot();
+const d1 = diff(on, off); console.log('pixels changed by turning off', d1);
+ok('preview of next chord shows (and goes away when off)', d1 > 300);
+ok('setting saved in project', await page.evaluate(() => window.__pveTransport.getProject().fx?.chordNextOff === true));
+await page.click('#chord-next'); await page.waitForTimeout(200);
+// 마지막 코드표(G)엔 다음이 없음 → 켜고 끈 차이 없음
+await seek((caps[1].start + caps[1].end) / 2);
+const on2 = await shot(); await page.click('#chord-next'); await page.waitForTimeout(300); const off2 = await shot();
+console.log('last chord diff', diff(on2, off2)); if (OUT) await page.locator('canvas.stage').screenshot({ path: OUT + '/next_last.png' });
+ok('last chord has no preview', diff(on2, off2) < 30);
+console.log(logs.join('\n')); await browser.close();

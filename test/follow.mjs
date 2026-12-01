@@ -36,7 +36,7 @@ if (MP) {
   ok('mediapipe ran over the video without crashing', !!f || /못 찾았어요/.test(await page.locator('.status').textContent()));
   if (f) {
     // 손 위치 기록 요약: 1초마다 [두 손 x]
-    const row = k => Array.from({ length: Math.floor(f.tr[k].length / 2 / 5) }, (_, j) => f.tr[k][j * 10]).map(v => v < 0 ? '-' : v.toFixed(2)).join(' ');
+    const row = k => Array.from({ length: Math.floor((k ? f.tb : f.ta).length / 2 / 5) }, (_, j) => (k ? f.tb : f.ta)[j * 10]).map(v => v < 0 ? '-' : v.toFixed(2)).join(' ');
     console.log('hand0 x per s:', row(0)); console.log('hand1 x per s:', row(1));
     console.log('picked:', await page.locator('.follow-box .seg button.on').textContent());
     const cx = async t => { await page.evaluate(t => window.__pveTransport.seek(t), t); await page.waitForTimeout(400); };
@@ -44,7 +44,7 @@ if (MP) {
   }
   console.log(logs.join('\n')); await browser.close(); process.exit(0);
 }
-ok('analysis stored (two hand tracks)', f && f.on && f.tr[0].length > 100 && f.tr[1].length === f.tr[0].length);
+ok('analysis stored (two hand tracks, no nested arrays)', f && f.on && !f.tr && f.ta.length > 100 && f.tb.length === f.ta.length);
 ok('auto picks the hand that moves along the neck (left one)', await page.locator('.follow-box .seg button.on').textContent().then(t => /왼쪽/.test(t)));
 const centerX = async t => { await page.evaluate(t => window.__pveTransport.seek(t), t); await page.waitForTimeout(350); return page.evaluate(() => { const c = document.querySelector('canvas.stage'), x = c.getContext('2d'); const W = c.width, H = c.height; const d = x.getImageData(Math.round(W / 2), Math.round(H * 0.5), 1, 1).data; return { r: d[0] / 255, g: d[1] / 255 }; }); };
 const xs = [];

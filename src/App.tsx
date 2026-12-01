@@ -1307,6 +1307,18 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
   };
   /** 첫 영상 기준 녹음본 어긋남 (녹음본 시간 = 영상 시간 + 이 값) — 화면 표시용 */
   const recOff = () => mainShift(projRef.current, masterDur()) - recAtNow();
+  /** 마디 눈금을 녹음본(음원) 시작에 맞춤: 가장 가까운 박으로 눈금을 살짝 옮김 (마디 번호·템포는 그대로, 영상·녹음본 위치도 그대로) */
+  const alignGridToRec = () => {
+    if (!rTrack) return false;
+    const md = masterDur();
+    // 바로 앞의 싱크 변경이 반영된 최신 값 기준으로 (함수형 갱신)
+    setProjectState(p => {
+      const at = recAtOf(p, md), b = beatLen(p) || 60 / p.bpm;
+      const k = Math.round((at - p.anchorTime) / b), a = at - k * b;
+      return Math.abs(a - p.anchorTime) < 1e-4 ? p : { ...p, anchorTime: Math.round(a * 10000) / 10000 };
+    });
+    return true;
+  };
   const runSync = (auto = true) => {
     if (!vTrack || !rTrack) return;
     const r = syncOffset(vTrack, rTrack);
@@ -1385,6 +1397,11 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
     }
     // 곡 전체 타격에 맞춰 미세 위치 보정
     anchor = refinePhase(src.onsets.map(o => ({ t: o.t + shift, s: o.s })), anchor, beat);
+    // 녹음본(음원)은 보통 박에 딱 맞춰 시작함 → 음원 시작이 박 눈금에 오도록 (감지값과 0.07초·⅛박 안으로 가까울 때만 — 앞에 빈 소리가 있는 음원은 그대로)
+    if (rTrack) {
+      const k = Math.round((anchor - shift) / (beat / fk)), snapped = shift + k * (beat / fk);
+      if (Math.abs(snapped - anchor) <= Math.max(0.07, beat / fk / 8)) { anchor = snapped; reason += ' · 음원 시작에 박을 맞췄어요'; }
+    }
     setProjectAuto({ anchorTime: anchor, anchorBar: 1, anchorTouched: false });
     setAutoReason(reason);
     // eslint-disable-next-line
@@ -2054,7 +2071,7 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
               <button type="button" className="btn ghost sm" onClick={() => nudgeSync(0.01)} disabled={!recName}>+10ms</button>
             </div>
             <div className="row">
-              <button type="button" className="btn sm" disabled={!vTrack || !rTrack} onClick={() => { const r = runSync(false); setProjectAuto({ syncTouched: false }); if (r) setMsg({ kind: 'ok', text: `자동 싱크: 녹음본이 영상보다 ${Math.abs(r.offset).toFixed(3)}초 ${r.offset >= 0 ? '늦게' : '먼저'} 시작해요.` }); }}>자동 맞춤</button>
+              <button type="button" className="btn sm" disabled={!vTrack || !rTrack} onClick={() => { const r = runSync(false); setProjectAuto({ syncTouched: false }); if (r) { const g = alignGridToRec(); setMsg({ kind: 'ok', text: `자동 싱크: 녹음본이 영상보다 ${Math.abs(r.offset).toFixed(3)}초 ${r.offset >= 0 ? '늦게' : '먼저'} 시작해요.${g ? ' 음원 시작에 박 눈금을 맞췄어요.' : ''}` }); } }}>자동 맞춤</button>
               {syncInfo && <span className={`chip ${syncInfo.confidence > 1.5 ? 'good' : 'warn'}`}>{syncInfo.confidence > 1.5 ? '확실함' : '확인 필요'}</span>}
             </div>
           </div>

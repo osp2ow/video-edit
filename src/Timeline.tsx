@@ -664,6 +664,11 @@ export function Timeline(props: Props) {
     const fr = ['', '⅛', '¼', '⅜', '½', '⅝', '¾', '⅞'][f];
     return `${sg}${w || !fr ? w : ''}${fr}박`;
   };
+  /** 자석(박에 붙이기) 켜기/끄기 — 끄면 자유롭게, Alt는 그 반대로 잠깐 (이 컴퓨터에 기억) */
+  const [magOn, setMagOn] = useState(() => { try { return localStorage.getItem('pve.magnet') !== '0'; } catch { return true; } });
+  const magRef = useRef(magOn); magRef.current = magOn;
+  const toggleMag = () => { const v = !magRef.current; setMagOn(v); try { localStorage.setItem('pve.magnet', v ? '1' : '0'); } catch { /* */ } };
+  const free = (e: { altKey: boolean }) => magRef.current ? e.altKey : !e.altKey;
   const magnet = (t: number, alt: boolean) => {
     if (alt) return t;
     // 마디 번호 단위로 반올림 → 템포가 바뀌는 곳에서도 그 구간의 박에 붙음
@@ -680,7 +685,7 @@ export function Timeline(props: Props) {
   };
   const seekAt = (e: React.PointerEvent) => {
     const d = live.current.duration || 0;
-    props.onSeek(Math.max(0, Math.min(d, softSnap(timeAt(e.clientX), e.altKey))));
+    props.onSeek(Math.max(0, Math.min(d, softSnap(timeAt(e.clientX), free(e)))));
   };
 
   const cutNear = (e: React.PointerEvent | React.MouseEvent) => {
@@ -1341,7 +1346,7 @@ export function Timeline(props: Props) {
     if (live.current.pick) {
       const { a, b } = live.current.pick, v = view.current;
       const x = e.clientX - canvas.current!.getBoundingClientRect().left;
-      const tm = Math.max(0, Math.min(live.current.duration || 1e9, magnet(timeAt(e.clientX), e.altKey)));
+      const tm = Math.max(0, Math.min(live.current.duration || 1e9, magnet(timeAt(e.clientX), free(e))));
       if (a !== null && b !== null && Math.abs((a - v.start) * v.pps - x) < 8) pickDrag.current = { fixed: b };
       else if (a !== null && b !== null && Math.abs((b - v.start) * v.pps - x) < 8) pickDrag.current = { fixed: a };
       else { pickDrag.current = { fixed: tm }; live.current.onPick(tm, tm); }
@@ -1365,7 +1370,7 @@ export function Timeline(props: Props) {
           if (Math.abs(x - xb) <= 6) { cycleDrag.current = { mode: 'end', grab: 0, c0: { ...cy }, x0: e.clientX, moved: false }; return; }
           if (x > xa && x < xb) { cycleDrag.current = { mode: 'move', grab: timeAt(e.clientX) - cy.start, c0: { ...cy }, x0: e.clientX, moved: false }; return; }
         }
-        rulerDown.current = { x0: e.clientX, t0: Math.max(0, magnet(timeAt(e.clientX), e.altKey)), moved: false };
+        rulerDown.current = { x0: e.clientX, t0: Math.max(0, magnet(timeAt(e.clientX), free(e))), moved: false };
         return;
       }
       // 숫자 부분: 누르고 끌면 재생 위치 이동
@@ -1515,10 +1520,10 @@ export function Timeline(props: Props) {
       const d = groupDrag.current;
       if (!d.moved && Math.abs(e.clientX - d.x0) < 4) return;
       d.moved = true;
-      const u = snapUnit(), dt = (e.clientX - d.x0) / pps, q0 = e.altKey ? dt : Math.round(dt / u) * u;
+      const u = snapUnit(), dt = (e.clientX - d.x0) / pps, q0 = free(e) ? dt : Math.round(dt / u) * u;
       const { patch, q } = groupPatch(d.P0, q0, d.sel);
       lp.onGroup(patch);
-      tip.current = { text: `${d.sel ? `${d.sel.size}개` : '전체'} ${e.altKey ? `${q >= 0 ? '+' : ''}${q.toFixed(3)}초` : beatsText(q)}`, x: e.clientX };
+      tip.current = { text: `${d.sel ? `${d.sel.size}개` : '전체'} ${free(e) ? `${q >= 0 ? '+' : ''}${q.toFixed(3)}초` : beatsText(q)}`, x: e.clientX };
       return;
     }
     // 눈금 줄을 끌면 구간 반복 만들기
@@ -1526,18 +1531,18 @@ export function Timeline(props: Props) {
       const d = rulerDown.current;
       if (!d.moved && Math.abs(e.clientX - d.x0) < 5) return;
       d.moved = true;
-      const tm = Math.max(0, magnet(timeAt(e.clientX), e.altKey));
+      const tm = Math.max(0, magnet(timeAt(e.clientX), free(e)));
       lp.onCycle({ start: Math.min(d.t0, tm), end: Math.max(d.t0, tm), on: true });
       tip.current = { text: `구간 반복 ${Math.abs(tm - d.t0) / (bt * P.beatsPerBar) >= 1 ? (Math.abs(tm - d.t0) / (bt * P.beatsPerBar)).toFixed(2).replace(/\.?0+$/, '') + '마디' : Math.round(Math.abs(tm - d.t0) / bt) + '박'}`, x: e.clientX };
       return;
     }
     if (cycleDrag.current) {
-      const d = cycleDrag.current, tm = Math.max(0, magnet(timeAt(e.clientX), e.altKey));
+      const d = cycleDrag.current, tm = Math.max(0, magnet(timeAt(e.clientX), free(e)));
       if (!d.moved && Math.abs(e.clientX - d.x0) < 4) return;
       d.moved = true;
       if (d.mode === 'start') lp.onCycle({ start: Math.min(tm, d.c0.end - 0.1), end: d.c0.end, on: true });
       else if (d.mode === 'end') lp.onCycle({ start: d.c0.start, end: Math.max(tm, d.c0.start + 0.1), on: true });
-      else { const st = Math.max(0, magnet(timeAt(e.clientX) - d.grab, e.altKey)); lp.onCycle({ start: st, end: st + (d.c0.end - d.c0.start), on: true }); }
+      else { const st = Math.max(0, magnet(timeAt(e.clientX) - d.grab, free(e))); lp.onCycle({ start: st, end: st + (d.c0.end - d.c0.start), on: true }); }
       return;
     }
     // 기준 영상 조각 옮기기: 박 단위로 딱딱 (Alt: 자유)
@@ -1545,30 +1550,30 @@ export function Timeline(props: Props) {
       const d = ovDrag.current;
       if (!d.moved && Math.abs(e.clientX - d.x0) < 4) return;
       d.moved = true;
-      const u = snapUnit(), dt = (e.clientX - d.x0) / pps, q = e.altKey ? dt : Math.round(dt / u) * u, o = d.o0, r3 = (v: number) => Math.round(v * 1000) / 1000;
+      const u = snapUnit(), dt = (e.clientX - d.x0) / pps, q = free(e) ? dt : Math.round(dt / u) * u, o = d.o0, r3 = (v: number) => Math.round(v * 1000) / 1000;
       let n: Overlay;
       if (d.mode === 'move') n = { ...o, start: r3(o.start + q) };
       else if (d.mode === 'in') { const si = Math.max(0, Math.min(o.srcOut - 0.2, o.srcIn + q)); n = { ...o, srcIn: r3(si), start: r3(o.start + (si - o.srcIn)) }; }
       else { const dur = lp.srcDurOf?.(o.src) || 1e9; n = { ...o, srcOut: r3(Math.min(dur, Math.max(o.srcIn + 0.2, o.srcOut + q))) }; }
       lp.onOverlays?.(ovList().map(x => x.id === d.id ? n : x));
-      tip.current = { text: d.mode === 'move' ? (e.altKey ? `${q >= 0 ? '+' : ''}${q.toFixed(3)}초` : `${beatsText(q)} · ${unitName(u)} 단위`) : `길이 ${(n.srcOut - n.srcIn).toFixed(1)}초`, x: e.clientX };
+      tip.current = { text: d.mode === 'move' ? (free(e) ? `${q >= 0 ? '+' : ''}${q.toFixed(3)}초` : `${beatsText(q)} · ${unitName(u)} 단위`) : `길이 ${(n.srcOut - n.srcIn).toFixed(1)}초`, x: e.clientX };
       return;
     }
     if (clipMove.current) {
       const d = clipMove.current;
       if (!d.moved && Math.abs(e.clientX - d.x0) < 4) return;
       d.moved = true;
-      const u = snapUnit(), dt = (e.clientX - d.x0) / pps, q = e.altKey ? dt : Math.round(dt / u) * u;
+      const u = snapUnit(), dt = (e.clientX - d.x0) / pps, q = free(e) ? dt : Math.round(dt / u) * u;
       const ns = Math.max(-1e6, d.start0 + q), list = clipsOf(P, lp.srcDur).map(c => c.id === d.id ? { ...c, start: ns } : c);
       // 맞춰 둔 녹음본도 같이 (녹음본을 직접 끌면 녹음본만 움직임)
       if (d.recs.length && lp.onClipsRec) lp.onClipsRec(list, d.recs.map(r => ({ id: r.id, at: Math.round((r.at0 + (ns - d.start0)) * 1000) / 1000 })));
       else lp.onClips(list);
-      tip.current = { text: (e.altKey ? `${q >= 0 ? '+' : ''}${q.toFixed(3)}초` : `${beatsText(q)} · ${unitName(u)} 단위`) + (d.recs.length ? ' · 녹음본 같이' : ''), x: e.clientX };
+      tip.current = { text: (free(e) ? `${q >= 0 ? '+' : ''}${q.toFixed(3)}초` : `${beatsText(q)} · ${unitName(u)} 단위`) + (d.recs.length ? ' · 녹음본 같이' : ''), x: e.clientX };
       return;
     }
     // 조각 양 끝 줄이기·늘리기 (끝은 박자 눈금에 붙음)
     if (clipTrim.current) {
-      const d = clipTrim.current, tm = magnet(timeAt(e.clientX), e.altKey);
+      const d = clipTrim.current, tm = magnet(timeAt(e.clientX), free(e));
       lp.onClips(clipsOf(P, lp.srcDur).map(c => {
         if (c.id !== d.id) return c;
         if (d.edge === 'in') {
@@ -1586,14 +1591,14 @@ export function Timeline(props: Props) {
       const d = sheetMove.current;
       if (!d.moved && Math.abs(e.clientX - d.x0) < 4) return;
       d.moved = true;
-      const u = snapUnit(), dt = (e.clientX - d.x0) / pps, q = e.altKey ? dt : Math.round(dt / u) * u;
+      const u = snapUnit(), dt = (e.clientX - d.x0) / pps, q = free(e) ? dt : Math.round(dt / u) * u;
       lp.onSheetClips(sheetClipsOf(P, lp.nBars).map(c => c.id === d.id ? { ...c, start: d.start0 + q } : c));
-      tip.current = { text: e.altKey ? `${q >= 0 ? '+' : ''}${q.toFixed(3)}초` : `악보 ${beatsText(q)}`, x: e.clientX };
+      tip.current = { text: free(e) ? `${q >= 0 ? '+' : ''}${q.toFixed(3)}초` : `악보 ${beatsText(q)}`, x: e.clientX };
       return;
     }
     // 악보 조각 양 끝 줄이기·늘리기 (박자 눈금에 붙음)
     if (sheetTrim.current) {
-      const d = sheetTrim.current, tm = magnet(timeAt(e.clientX), e.altKey), minLen = snapUnit();
+      const d = sheetTrim.current, tm = magnet(timeAt(e.clientX), free(e)), minLen = snapUnit();
       lp.onSheetClips(sheetClipsOf(P, lp.nBars).map(c => {
         if (c.id !== d.id) return c;
         const L = clipBarLen(P, c), nB = lp.nBarsOf ? lp.nBarsOf(c.sheet) : lp.nBars;
@@ -1609,12 +1614,12 @@ export function Timeline(props: Props) {
       return;
     }
     if (cutDrag.current) {
-      const tm = Math.max(0, Math.min(live.current.duration || 1e9, magnet(timeAt(e.clientX), e.altKey))), f = cutDrag.current.fixed;
+      const tm = Math.max(0, Math.min(live.current.duration || 1e9, magnet(timeAt(e.clientX), free(e)))), f = cutDrag.current.fixed;
       cutDrag.current.a = Math.min(f, tm); cutDrag.current.b = Math.max(f, tm);
       return;
     }
     if (skipDrag.current) {
-      const d = skipDrag.current, tm = Math.max(0, Math.min(live.current.duration || 1e9, magnet(timeAt(e.clientX), e.altKey)));
+      const d = skipDrag.current, tm = Math.max(0, Math.min(live.current.duration || 1e9, magnet(timeAt(e.clientX), free(e))));
       live.current.onSkips((live.current.project.skips || []).map(k => k.id !== d.id ? k
         : d.edge === 'start' ? { ...k, start: Math.min(tm, k.end - 0.1) } : { ...k, end: Math.max(tm, k.start + 0.1) }));
       return;
@@ -1641,7 +1646,7 @@ export function Timeline(props: Props) {
     }
     if (trimDrag.current) {
       const d = trimDrag.current, p = live.current.project, tr = trimOf(p, d.id, d.dur);
-      const src = magnet(timeAt(e.clientX), e.altKey) - d.shift + d.off;   // 타임라인 시간 → 그 파일 시간
+      const src = magnet(timeAt(e.clientX), free(e)) - d.shift + d.off;   // 타임라인 시간 → 그 파일 시간
       const nt = d.edge === 'in' ? { in: Math.max(0, Math.min(tr.out - 0.2, src)), out: tr.out } : { in: tr.in, out: Math.min(d.dur, Math.max(tr.in + 0.2, src)) };
       live.current.onTrim(d.id, nt);
       tip.current = { text: `${d.edge === 'in' ? '시작' : '끝'} ${(d.edge === 'in' ? nt.in : nt.out).toFixed(2)}초 · 길이 ${(nt.out - nt.in).toFixed(1)}초`, x: e.clientX };
@@ -1653,7 +1658,7 @@ export function Timeline(props: Props) {
       d.moved = true;
       // 오른쪽으로 끌면 영상(소리 포함)이 마디 눈금보다 늦게 → 1마디가 영상의 더 이른 지점에
       const dt = (e.clientX - d.x0) / pps, bt = 60 / p.bpm;
-      const q = e.altKey ? dt : Math.round(dt / bt) * bt;     // 박자 단위로 딱딱 (Alt: 자유)
+      const q = free(e) ? dt : Math.round(dt / bt) * bt;     // 박자 단위로 딱딱 (Alt: 자유)
       if (Math.abs(q - d.q) > 1e-6) {
         d.q = q;
         view.current.start = d.start0 - q;     // 눈금은 화면에 그대로, 클립들이 움직여 보이게
@@ -1661,7 +1666,7 @@ export function Timeline(props: Props) {
         live.current.onGrid({ anchorTime: d.anchor0 - q });
       }
       const beats = Math.round(q / bt);
-      tip.current = { text: e.altKey ? `${q >= 0 ? '+' : ''}${q.toFixed(3)}초` : `${beats >= 0 ? '+' : ''}${beats}박`, x: e.clientX };
+      tip.current = { text: free(e) ? `${q >= 0 ? '+' : ''}${q.toFixed(3)}초` : `${beats >= 0 ? '+' : ''}${beats}박`, x: e.clientX };
       return;
     }
     if (slipDrag.current) {
@@ -1672,9 +1677,11 @@ export function Timeline(props: Props) {
       const dt = (e.clientX - d.x0) / pps * (e.shiftKey ? 0.2 : 1);
       // 녹음본: 오른쪽으로 끌면 녹음본이 늦게 시작 (값 = 타임라인 시작 위치) · 앵글: 오프셋 감소
       const isRec = d.id === 'rec' || d.id.startsWith('recx:');
-      d.live = Math.round((isRec ? d.off0 + dt : d.off0 - dt) * 1000) / 1000;
+      // 녹음본(음원)은 자석이 켜져 있으면 음원 시작이 박 눈금에 딱 붙음 (음원은 보통 박에 맞춰 시작하니까) · 끄거나 Alt면 자유롭게(Shift: 더 세밀하게)
+      const snap = isRec && !free(e);
+      d.live = Math.round((isRec ? (snap ? magnet(d.off0 + dt, false) : d.off0 + dt) : d.off0 - dt) * 1000) / 1000;
       live.current.onSlip(d.id, d.live);
-      tip.current = { text: isRec ? `녹음본 ${d.live - d.off0 >= 0 ? '+' : ''}${(d.live - d.off0).toFixed(3)}초` : `${d.live >= 0 ? '+' : ''}${d.live.toFixed(3)}초`, x: e.clientX };
+      tip.current = { text: isRec ? `녹음본 ${d.live - d.off0 >= 0 ? '+' : ''}${(d.live - d.off0).toFixed(3)}초${snap ? ` · ${unitName(snapUnit())} 눈금에 붙음` : e.shiftKey ? ' · 세밀하게' : ' · 자유롭게'}` : `${d.live >= 0 ? '+' : ''}${d.live.toFixed(3)}초`, x: e.clientX };
       return;
     }
     // 다른 걸 끌고 있지 않을 때만 마우스 모양 바꾸기
@@ -1712,9 +1719,9 @@ export function Timeline(props: Props) {
       } else {
         live.current.onFxItems({ zooms: fx.zooms.map(z => {
           if (z.id !== d.id) return z;
-          if (d.mode === 'move') { const st = Math.max(0, Math.min(dur - d.len, magnet(tm - d.grab, e.altKey))); return { ...z, start: st, end: st + d.len }; }
-          if (d.mode === 'start') return { ...z, start: Math.max(0, Math.min(z.end - 0.3, magnet(tm, e.altKey))) };
-          return { ...z, end: Math.min(dur, Math.max(z.start + 0.3, magnet(tm, e.altKey))) };
+          if (d.mode === 'move') { const st = Math.max(0, Math.min(dur - d.len, magnet(tm - d.grab, free(e)))); return { ...z, start: st, end: st + d.len }; }
+          if (d.mode === 'start') return { ...z, start: Math.max(0, Math.min(z.end - 0.3, magnet(tm, free(e)))) };
+          return { ...z, end: Math.min(dur, Math.max(z.start + 0.3, magnet(tm, free(e)))) };
         }) });
       }
       return;
@@ -1725,7 +1732,7 @@ export function Timeline(props: Props) {
       return;
     }
     if (pickDrag.current) {
-      const tm = Math.max(0, Math.min(live.current.duration || 1e9, magnet(timeAt(e.clientX), e.altKey))), f = pickDrag.current.fixed;
+      const tm = Math.max(0, Math.min(live.current.duration || 1e9, magnet(timeAt(e.clientX), free(e)))), f = pickDrag.current.fixed;
       live.current.onPick(Math.min(f, tm), Math.max(f, tm));
       return;
     }
@@ -1745,13 +1752,13 @@ export function Timeline(props: Props) {
         const o = getFx(live.current.project).outro, ps = cardPages(o), i = ps.findIndex(x => x.id === d.page);
         if (i < 1) return;
         const lo = ps[i - 1].at + 0.3, hi = (i + 1 < ps.length ? ps[i + 1].at : o.dur) - 0.3;
-        const at = Math.round(Math.max(lo, Math.min(hi, magnet(tm, e.altKey) - a)) * 100) / 100;
+        const at = Math.round(Math.max(lo, Math.min(hi, magnet(tm, free(e)) - a)) * 100) / 100;
         live.current.onCard(k, { pages: (o.pages || []).map(x => x.id === d.page ? { ...x, at } : x) });
         return;
       }
-      if (d.mode === 'move') { const st = Math.max(0, Math.min(dur - d.len, magnet(tm - d.grab, e.altKey))); live.current.onCard(k, { at: st }); }
-      else if (d.mode === 'start') { const st = Math.max(0, Math.min(b - 0.5, magnet(tm, e.altKey))); live.current.onCard(k, { at: st, dur: Math.round((b - st) * 100) / 100 }); }
-      else { const en = Math.min(dur, Math.max(a + 0.5, magnet(tm, e.altKey))); live.current.onCard(k, { at: a, dur: Math.round((en - a) * 100) / 100 }); }
+      if (d.mode === 'move') { const st = Math.max(0, Math.min(dur - d.len, magnet(tm - d.grab, free(e)))); live.current.onCard(k, { at: st }); }
+      else if (d.mode === 'start') { const st = Math.max(0, Math.min(b - 0.5, magnet(tm, free(e)))); live.current.onCard(k, { at: st, dur: Math.round((b - st) * 100) / 100 }); }
+      else { const en = Math.min(dur, Math.max(a + 0.5, magnet(tm, free(e)))); live.current.onCard(k, { at: a, dur: Math.round((en - a) * 100) / 100 }); }
       return;
     }
     if (capDrag.current) {
@@ -1763,17 +1770,17 @@ export function Timeline(props: Props) {
       if (!me) return;
       let list: Caption[];
       if (d.mode === 'move') {
-        const st = Math.max(0, Math.min(dur - d.len, magnet(tm - d.grab, e.altKey)));
+        const st = Math.max(0, Math.min(dur - d.len, magnet(tm - d.grab, free(e))));
         list = (p.captions || []).map(c => c.id === d.id ? { ...c, start: st, end: st + d.len } : c);
       } else if (d.mode === 'end') {
         const next = base.filter(c => c.id !== d.id && c.start >= me.end - 0.05).sort((a, b) => a.start - b.start)[0];
         const hi = next ? next.end - 0.2 : dur;
-        const ne = Math.min(hi, Math.max(me.start + 0.2, magnet(tm, e.altKey)));
+        const ne = Math.min(hi, Math.max(me.start + 0.2, magnet(tm, free(e))));
         list = base.map(c => c.id === d.id ? { ...c, end: ne } : next && c.id === next.id ? { ...c, start: Math.max(next.start, ne) } : c);   // 늘리면 옆 자막이 줄어듦 (줄일 때 옆 자막은 그대로)
       } else {
         const prev = base.filter(c => c.id !== d.id && c.end <= me.start + 0.05).sort((a, b) => b.end - a.end)[0];
         const lo = prev ? prev.start + 0.2 : 0;
-        const ns = Math.max(lo, Math.min(me.end - 0.2, magnet(tm, e.altKey)));
+        const ns = Math.max(lo, Math.min(me.end - 0.2, magnet(tm, free(e))));
         list = base.map(c => c.id === d.id ? { ...c, start: ns } : prev && c.id === prev.id ? { ...c, end: Math.min(prev.end, ns) } : c);
       }
       live.current.onCaptions(list);
@@ -1855,7 +1862,7 @@ export function Timeline(props: Props) {
     if (live.current.pick) return;
     {
       const y = e.clientY - canvas.current!.getBoundingClientRect().top;
-      if (y >= CY_H + 1 && y < RULER) { live.current.onPlayFrom(Math.max(0, softSnap(timeAt(e.clientX), e.altKey))); return; }
+      if (y >= CY_H + 1 && y < RULER) { live.current.onPlayFrom(Math.max(0, softSnap(timeAt(e.clientX), free(e)))); return; }
     }
     if (trackAt(e.clientY) === 'fx') {
       const h = fxAt(e.clientX, e.clientY), fx = getFx(live.current.project);
@@ -1867,7 +1874,7 @@ export function Timeline(props: Props) {
       // 빈 곳 더블클릭 = 그 자리(박에 붙여)에 악보 전체를 한 조각으로 넣기
       const p = live.current;
       if (sheetAt(e.clientX) || !p.nBars) return;
-      const st = magnet(timeAt(e.clientX), e.altKey), id = 'k' + Date.now().toString(36);
+      const st = magnet(timeAt(e.clientX), free(e)), id = 'k' + Date.now().toString(36);
       p.onSheetClips([...sheetClipsOf(p.project, p.nBars), { id, start: st, barIn: 0, barOut: p.nBars }]);
       selSheet.current = id;
       return;
@@ -1928,6 +1935,26 @@ export function Timeline(props: Props) {
         <button type="button" className={`btn sm tl-loop ${props.project.cycle?.on ? 'on' : ''}`} disabled={!props.project.cycle} aria-pressed={!!props.project.cycle?.on}
           onClick={() => props.project.cycle && props.onCycle({ ...props.project.cycle, on: !props.project.cycle.on })} title="눈금 줄 맨 위 띠를 끌어서 구간을 만들고, 켜면 그 구간만 반복 재생·추출 (C · 노란 띠 클릭)">🔁 구간 반복 <span className="dim">C</span></button>
         <button type="button" className={`btn sm tl-loop ${!props.sheetHidden ? 'on' : ''}`} aria-pressed={!props.sheetHidden} onClick={() => props.onSheetHidden(!props.sheetHidden)} title={props.hasSheet ? '악보 카드를 영상에 보이기 · 숨기기 (미리보기와 추출 영상 모두)' : '악보를 안 쓸 때는 꺼 두세요 — 미리보기의 빈 악보 카드(\'악보를 불러오면 여기에 표시돼요\')가 사라져요'}>악보 카드 {props.sheetHidden ? '꺼짐' : '보임'}</button>
+        <button type="button" className={`btn sm tl-loop ${magOn ? 'on' : ''}`} aria-pressed={magOn} onClick={toggleMag}
+          title={magOn ? '켜짐: 끌 때 박 눈금에 딱딱 붙어요 (녹음본은 음원 시작이 박에 붙음) · 잠깐 자유롭게는 Alt를 누른 채로' : '꺼짐: 끌 때 자유롭게 움직여요 (Shift를 누르면 더 세밀하게) · 잠깐 붙이려면 Alt를 누른 채로'}>🧲 박에 붙이기 {magOn ? '켬' : '끔'}</button>
+        {props.selected === 'rec' && selRecRef.current && (() => {
+          // 고른 녹음본 조각 미세 조정: 1ms · 10ms씩 (Alt+←/→ = 10ms, Alt+Shift+←/→ = 1ms)
+          const id = selRecRef.current, p = live.current;
+          const at = id === 'rec' ? p.recAt : (p.recExtras || []).find(x => x.key === id)?.at;
+          if (typeof at !== 'number') return null;
+          const nudge = (d: number) => p.onSlip(id, Math.round((at + d) * 1000) / 1000);
+          return (
+            <span className="tl-nudge" role="group" aria-label="녹음본 미세 조정">
+              <span className="dim small">녹음본</span>
+              <button type="button" className="btn sm" onClick={() => nudge(-0.01)} title="10ms 앞으로 (Alt+←)">−10ms</button>
+              <button type="button" className="btn sm" onClick={() => nudge(-0.001)} title="1ms 앞으로 (Alt+Shift+←)">−1</button>
+              <span className="mono small">{at.toFixed(3)}초</span>
+              <button type="button" className="btn sm" onClick={() => nudge(0.001)} title="1ms 뒤로 (Alt+Shift+→)">+1</button>
+              <button type="button" className="btn sm" onClick={() => nudge(0.01)} title="10ms 뒤로 (Alt+→)">+10ms</button>
+              <button type="button" className="btn sm" onClick={() => p.onSlip(id, Math.round(snapTime(p.project, at, 'beat') * 1000) / 1000)} title="음원 시작을 가장 가까운 박 눈금에 붙이기">박에 맞추기</button>
+            </span>
+          );
+        })()}
         {props.hasSheet && props.onSheetBpm && (() => {
           const c = sheetClipsOf(props.project, props.nBars).find(x => x.id === selSheet.current);
           if (!c) return null;

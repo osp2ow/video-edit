@@ -561,3 +561,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .follow-box { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 8px; }
 .follow-box p { margin: 0; }
 .seg.sm button { padding: 6px 4px; font-size: 12px; }
+/* 녹음본 미세 조정 */
+.tl-nudge { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-left: 1px solid var(--line); }
+.tl-nudge .btn.sm { padding-left: 7px; padding-right: 7px; }

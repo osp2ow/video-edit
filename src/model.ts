@@ -427,6 +427,16 @@ export function setCutAt(cuts: Cut[], t: number, id: string): Cut[] {
   return normalizeCuts([...rest, { t, angle: id }]);
 }
 
+/** 타임라인 격자(한 마디를 perBar칸)에 맞춤 — 셋잇단도 됨 */
+export function snapDiv(p: Project, t: number, perBar: number): number {
+  return barStart(p, Math.round((barAt(p, t) - p.anchorBar) * perBar) / perBar + p.anchorBar);
+}
+/** 타임라인에서 고른 격자(이 컴퓨터에 기억: 0 자동 · 8 · 12 · 16 · 24 …)로 한 마디가 몇 칸인지 (박자와 안 맞거나 자동이면 0) */
+export function divisionPerBar(p: Project): number {
+  let d = 0; try { d = +(localStorage.getItem('pve.division') || 0) || 0; } catch { /* */ }
+  const n = p.beatsPerBar * d / (p.beatUnit || 4);
+  return d && n >= 1 && Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n) : 0;
+}
 export function snapTime(p: Project, t: number, mode: CutSnap = p.cutSnap): number {
   if (mode === 'off') return t;
   const u = mode === 'bar' ? 1 : 1 / p.beatsPerBar;   // 마디 단위로 반올림 (템포가 바뀌는 곳도 맞게)

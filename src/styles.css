@@ -564,3 +564,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 /* 녹음본 미세 조정 */
 .tl-nudge { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-left: 1px solid var(--line); }
 .tl-nudge .btn.sm { padding-left: 7px; padding-right: 7px; }
+/* 타임라인 격자 나누기 */
+.tl-div { display: inline-flex; align-items: center; gap: 5px; }
+.tl-div select { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 7px; padding: 4px 6px; font: inherit; font-size: 12.5px; }

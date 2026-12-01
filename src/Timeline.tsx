@@ -245,6 +245,29 @@ export function Timeline(props: Props) {
         for (let k = 1; k < p.beatsPerBar; k++) { if (grp && k % 3 === 0) continue; const x = Math.round(X(a + k * w)) + 0.5; ctx.moveTo(x, 0); ctx.lineTo(x, contentH); }
       }
       ctx.stroke();
+      // 박보다 잘게 나눈 격자 선 (고른 격자 또는 확대해서 붙는 단위) — 박 선보다 옅게, 셋잇단은 살짝 주황빛
+      {
+        const u = snapUnit(), bl = barLen(p);
+        const sub = Math.round(bl / u);
+        if (u < beatLen(p) * 0.99 && sub > p.beatsPerBar) {
+          const trip = sub % 3 === 0 && p.beatsPerBar % 3 !== 0;
+          // 두 단계: 8분 자리(16분 격자일 때)는 조금 진하게, 나머지는 옅게
+          const half = !trip && sub % (p.beatsPerBar * 2) === 0 && sub > p.beatsPerBar * 2 ? sub / (p.beatsPerBar * 2) : 0;
+          for (const strong of [false, true]) {
+            ctx.strokeStyle = trip ? `rgba(255,170,90,${strong ? 0 : 0.16})` : `rgba(236,230,218,${strong ? 0.1 : 0.07})`; ctx.beginPath();
+            for (let n = n0; n <= n1; n++) {
+              const a = barStart(p, n), b = barStart(p, n + 1), w = (b - a) / sub;
+              if (w * v.pps < 3.5) continue;
+              for (let k = 1; k < sub; k++) {
+                if ((k * p.beatsPerBar) % sub === 0) continue;
+                if (!!(half && k % half === 0) !== strong) continue;
+                const x = Math.round(X(a + k * w)) + 0.5; ctx.moveTo(x, 0); ctx.lineTo(x, contentH);
+              }
+            }
+            ctx.stroke();
+          }
+        }
+      }
       // 6/8·9/8·12/8: ♪ 3개 묶음(♩.)의 첫 박은 조금 더 진하게
       if (grp) {
         ctx.strokeStyle = C.gridBar; ctx.globalAlpha = 0.6; ctx.beginPath();
@@ -648,14 +671,25 @@ export function Timeline(props: Props) {
   /** 마디선 자석: 마디선 10px 안이면 마디 시작에, 확대해서 박 간격이 넓으면 박선 5px 안에도 붙는다 (Alt 누르면 끔) */
   // 끌어서 편집할 때 박자 단위로 딱딱 맞춤 (Alt를 누르면 자유롭게)
   /** 자석 간격: 확대할수록 잘게 (마디 → 박 → 8분 → 16분 → 32분), 칸 사이가 화면에서 14px 이상이 되는 가장 작은 단위 */
+  /** 격자(로직의 Division처럼): 0 = 자동(확대한 만큼) · 4 = 4분 · 8 = 8분 · 12 = 셋잇단 8분 · 16 = 16분 · 24 = 셋잇단 16분 (이 컴퓨터에 기억) */
+  const [div, setDivS] = useState<number>(() => { try { return +(localStorage.getItem('pve.division') || 0) || 0; } catch { return 0; } });
+  const divRef = useRef(div); divRef.current = div;
+  const setDiv = (d: number) => { setDivS(d); try { localStorage.setItem('pve.division', String(d)); } catch { /* */ } };
+  /** 한 마디를 몇 칸으로 나누나 (박자와 안 맞는 격자면 0) */
+  const divPerBar = (p: Project, d: number) => { const n = p.beatsPerBar * d / (p.beatUnit || 4); return d && n >= 1 && Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n) : 0; };
   const snapUnit = () => {
     const p = live.current.project, pps = view.current.pps, bt = beatLen(p);
+    // 격자를 골랐으면 그 칸 (너무 촘촘해 보이지 않을 만큼 축소돼 있으면 박으로)
+    const dn = divPerBar(p, divRef.current);
+    if (dn) { const u = barLen(p) / dn; if (u * pps >= 4) return u; return bt * pps >= 6 ? bt : barLen(p); }
     for (const u of [bt / 8, bt / 4, bt / 2, bt]) if (u * pps >= 14) return u;
     return bt * pps >= 6 ? bt : barLen(p);
   };
   const unitName = (u: number) => {
-    const bt = beatLen(live.current.project), k = Math.round(bt / u);
-    return k >= 8 ? '32분' : k >= 4 ? '16분' : k >= 2 ? '8분' : u > bt * 1.5 ? '마디' : '박';
+    const p = live.current.project, bt = beatLen(p);
+    if (u > bt * 1.5) return '마디';
+    const d = Math.round((p.beatUnit || 4) * bt / u);   // 몇 분음표 칸인지 (12 = 셋잇단 8분 …)
+    return ({ 4: '4분', 8: '8분', 12: '셋잇단 8분', 16: '16분', 24: '셋잇단 16분', 32: '32분' } as Record<number, string>)[d] || (d <= (p.beatUnit || 4) ? '박' : `1/${d}`);
   };
   /** 옮긴 양을 '+1¼박'처럼 */
   const beatsText = (dt: number) => {
@@ -1937,6 +1971,15 @@ export function Timeline(props: Props) {
         <button type="button" className={`btn sm tl-loop ${!props.sheetHidden ? 'on' : ''}`} aria-pressed={!props.sheetHidden} onClick={() => props.onSheetHidden(!props.sheetHidden)} title={props.hasSheet ? '악보 카드를 영상에 보이기 · 숨기기 (미리보기와 추출 영상 모두)' : '악보를 안 쓸 때는 꺼 두세요 — 미리보기의 빈 악보 카드(\'악보를 불러오면 여기에 표시돼요\')가 사라져요'}>악보 카드 {props.sheetHidden ? '꺼짐' : '보임'}</button>
         <button type="button" className={`btn sm tl-loop ${magOn ? 'on' : ''}`} aria-pressed={magOn} onClick={toggleMag}
           title={magOn ? '켜짐: 끌 때 박 눈금에 딱딱 붙어요 (녹음본은 음원 시작이 박에 붙음) · 잠깐 자유롭게는 Alt를 누른 채로' : '꺼짐: 끌 때 자유롭게 움직여요 (Shift를 누르면 더 세밀하게) · 잠깐 붙이려면 Alt를 누른 채로'}>🧲 박에 붙이기 {magOn ? '켬' : '끔'}</button>
+        <label className="tl-div" title="격자 (로직의 Division처럼): 박을 더 잘게 나눈 선이 보이고, 끌 때 그 칸에 붙어요. 싱코페이션 코드는 8분이나 16분으로">
+          <span className="dim small">격자</span>
+          <select value={div} onChange={e => setDiv(+e.target.value)} aria-label="격자 나누기">
+            <option value={0}>자동</option>
+            {([[4, '1/4'], [8, '1/8'], [12, '1/12 셋잇단'], [16, '1/16'], [24, '1/24 셋잇단']] as const).map(([d, l]) => (
+              <option key={d} value={d} disabled={!divPerBar(props.project, d)}>{l}</option>
+            ))}
+          </select>
+        </label>
         {props.selected === 'rec' && selRecRef.current && (() => {
           // 고른 녹음본 조각 미세 조정: 1ms · 10ms씩 (Alt+←/→ = 10ms, Alt+Shift+←/→ = 1ms)
           const id = selRecRef.current, p = live.current;

@@ -1,4 +1,4 @@
-import { shiftProject, recKey, recKeyOf, MAIN_REC, RecClip, trimOf, bpmAt, mainShift, recAtOf, sheetClipsOf, sheetClipEnd, sheetHome, SheetClip, clipEnd, barAt, Project, Ratio, CardLayout, Cut, CutSnap, MAIN, defaultProject, defaultLayouts, barBeat, barStart, barLen, beatLen, fmtTime, angleAt, setCutAt, snapTime, normalizeCuts, sheetStart, sheetEnd, sheetIndex, barOfSheet, VideoXf, getXf, withXf, defaultXf, Caption, CaptionStyle, Fx, getFx, LAYOUT_LABEL, clipsOf, timelineEnd, Clip, RATIOS, RATIO_LABEL, MarkKind, Punch, MARK_AMT, cardSpan, FIRST_PAGE, chordPosOf, ChordPos, meterText, unitBpm, isCompound, feltBpb } from './model';
+import { divisionPerBar, snapDiv, shiftProject, recKey, recKeyOf, MAIN_REC, RecClip, trimOf, bpmAt, mainShift, recAtOf, sheetClipsOf, sheetClipEnd, sheetHome, SheetClip, clipEnd, barAt, Project, Ratio, CardLayout, Cut, CutSnap, MAIN, defaultProject, defaultLayouts, barBeat, barStart, barLen, beatLen, fmtTime, angleAt, setCutAt, snapTime, normalizeCuts, sheetStart, sheetEnd, sheetIndex, barOfSheet, VideoXf, getXf, withXf, defaultXf, Caption, CaptionStyle, Fx, getFx, LAYOUT_LABEL, clipsOf, timelineEnd, Clip, RATIOS, RATIO_LABEL, MarkKind, Punch, MARK_AMT, cardSpan, FIRST_PAGE, chordPosOf, ChordPos, meterText, unitBpm, isCompound, feltBpb } from './model';
 import { followOf, defaultFollow, pickHand, Follow, minFollowZoom } from './follow';
 import { trackHands } from './handtrack';
 import { captionStyleOf, styleFor, CAP_SHARED, ownLook, ownPos, setTabSource, TAB_ID, tabCaption } from './render';
@@ -1707,12 +1707,16 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
     let caps = p.captions || [];
     const here = caps.filter(c => c.chord && t >= c.start - 0.03 && t < c.end).pop();
     if (here && replace) { setCaptions(caps.map(c => c.id === here.id ? { ...c, text: name || '코드', chord: { ...d } } : c)); setSelCaption(here.id); return; }
+    // 타임라인 격자를 8분·16분 등으로 골랐으면 그 칸에 맞춰 (싱코페이션 코드: '2박 반'에서 바뀌는 코드 등)
+    const dn = divisionPerBar(p), tc = dn > p.beatsPerBar ? Math.max(0, snapDiv(p, t, dn)) : t;
     // 새 코드표를 다른 코드표 한가운데에 넣으면 앞 코드표는 거기서 끝남
-    if (here && t - here.start > 0.2) caps = caps.map(c => c.id === here.id ? { ...c, end: t } : c);
+    const split = here && tc - here.start > 0.05;
+    if (split) caps = caps.map(c => c.id === here!.id ? { ...c, end: tc } : c);
     let [a, b] = spanHere(1);
+    if (dn > p.beatsPerBar) { a = tc; b = Math.max(b, barStart(p, Math.floor(barAt(p, a) + 1e-6) + 1)); }
     const next = caps.filter(c => c.chord && c.start > a + 1e-3).sort((x, y) => x.start - y.start)[0];
     if (next && next.start < b) b = next.start;
-    if (here && t - here.start > 0.2) a = t;
+    if (split) a = tc;
     const c: Caption = { id: 'ch' + Date.now().toString(36), start: a, end: Math.max(b, a + 0.3), text: name || '코드', chord: { ...d } };
     setCaptions([...caps, c]); setSelCaption(c.id);
     // 박에 맞춰 시작이 재생 위치보다 살짝 뒤면, 넣은 코드표가 바로 보이게 재생 위치를 그 안으로

@@ -16,6 +16,7 @@ import { Preview } from './Preview';
 import { Timeline, BpmBox } from './Timeline';
 import { ExportDialog } from './ExportDialog';
 import { ThumbDialog } from './ThumbDialog';
+import { drawCardLayer } from './effects';
 import { Transport } from './transport';
 import { computeColorMatch } from './colormatch';
 import { FxPanel } from './FxPanel';
@@ -2409,7 +2410,16 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
 
       {thumbOpen && videoRef.current && (
         <ThumbDialog cloud={cloud && user ? cloud : null} onClose={() => setThumbOpen(false)} src={videoRef.current.src} time={videoRef.current.currentTime || 0}
-          duration={duration} project={project} ratio={ratio} videoName={videoName} projectTitle={title} />
+          duration={duration} project={project} ratio={ratio} videoName={videoName} projectTitle={title}
+          flipOf={r => { const x = getXf(projRef.current, r, MAIN); return { x: !!x.flipX, y: !!x.flipY }; }}
+          hasSheet={!!sheet?.bars.length} hasChord={(project.captions || []).some(c => c.chord) || !!sheet?.tab?.length}
+          overlay={(ctx, W, H, r, s, show) => {
+            // 기준 영상 시간 s → 타임라인 시간 (그 장면이 놓인 조각 기준, 잘려 나간 장면이면 첫 조각 기준)
+            const p = projRef.current, cs = clipsOf(p, masterDur()).filter(c => !c.src || c.src === MAIN);
+            const c = cs.find(c => s >= c.srcIn - 1e-3 && s < c.srcOut + 1e-3) || cs[0];
+            const T = c ? c.start + (s - c.srcIn) : s;
+            drawCardLayer(ctx, W, H, T, { project: p, sheet, sheets: sheetMap, layout: layoutFor(layouts, r) }, show);
+          }} />
       )}
 
       {exportOpen && (

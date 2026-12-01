@@ -1,0 +1,52 @@
+// 썸네일: 편집 화면의 좌우 반전이 그대로 · [악보 카드 같이] · [코드표 같이](타브 지판) 켜면 그 장면 것이 영상과 같은 자리에
+// 사용법: node test/thumbopts.mjs grad.mp4 타브.pdf [폴더]   (grad = 가로 위치가 빨강인 그라데이션 영상)
+import { chromium } from 'playwright-core';
+const [V, SH, OUT] = process.argv.slice(2);
+const NM = new URL('../node_modules', import.meta.url).pathname;
+const map = { 'react.production.min.js': NM + '/react/umd/react.production.min.js', 'react-dom.production.min.js': NM + '/react-dom/umd/react-dom.production.min.js', 'pdf.min.js': NM + '/pdfjs-dist/build/pdf.min.js', 'pdf.worker.min.js': NM + '/pdfjs-dist/build/pdf.worker.min.js' };
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell' });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+const logs = []; page.on('pageerror', e => logs.push('PAGEERROR ' + e.message));
+await page.route('**/*', r => { const u = r.request().url(); const f = Object.keys(map).find(k => u.endsWith('/' + k)); if (f) return r.fulfill({ path: map[f], contentType: 'application/javascript' }); if (u.includes('fonts.g') || u.includes('jsdelivr')) return r.abort(); return r.continue(); });
+await page.addInitScript(() => { try { localStorage.removeItem('pve.thumbDefaults'); } catch {} });
+await page.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
+const ok = (n, c) => console.log(c ? 'ok  ' : 'FAIL', n);
+await page.setInputFiles('#f-video', V);
+await page.waitForFunction(() => /자동 감지|분석 완료|읽지 못했/.test(document.querySelector('.status')?.textContent || ''), null, { timeout: 60000 });
+await page.setInputFiles('#f-sheet', SH);
+await page.waitForFunction(() => window.__pveSheet?.()?.tab?.length, null, { timeout: 30000 });
+await page.click('.seg >> text=9:16'); await page.waitForTimeout(200);
+await page.click('button:has-text("좌우 반전")'); await page.waitForTimeout(200);
+// 타브 음이 나오는 장면으로
+const t0 = await page.evaluate(() => { for (let t = 0; t < 40; t += 0.05) if (window.__pveTabAt(t)) return t + 0.3; return 5; });
+await page.evaluate(t => window.__pveTransport.seek(t), t0); await page.waitForTimeout(400);
+await page.click('.thumb-btn'); await page.waitForTimeout(1500);
+const cv = '.thumb-view canvas';
+const px = (x, y) => page.evaluate(([x, y, s]) => { const c = document.querySelector(s); const d = c.getContext('2d').getImageData(Math.round(c.width * x), Math.round(c.height * y), 1, 1).data; return [d[0], d[1], d[2]]; }, [x, y, cv]);
+const white = () => page.evaluate(s => { const c = document.querySelector(s); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) n++; return n; }, cv);
+const L = await px(0.04, 0.5), R = await px(0.96, 0.5);
+console.log('flip left/right red', L[0], R[0]);
+ok('thumbnail follows the left-right flip (left side redder than right)', L[0] > R[0] + 20);
+const w0 = await white();
+ok('options shown and off by default', !(await page.locator('#th-sheet').isChecked()) && !(await page.locator('#th-chord').isChecked()));
+await page.click('#th-sheet'); await page.waitForTimeout(400);
+const w1 = await white();
+const snap = () => page.evaluate(s => Array.from(document.querySelector(s).getContext('2d').getImageData(0, 0, 1080, 1920).data.filter((_, i) => i % 64 === 0)), cv);
+const s1 = await snap();
+if (OUT) await page.locator(cv).screenshot({ path: OUT + '/thumb_sheet.png' });
+await page.click('#th-chord'); await page.waitForTimeout(400);
+const w2 = await white();
+const s2 = await snap(); let diff = 0; for (let i = 0; i < s1.length; i++) if (Math.abs(s1[i] - s2[i]) > 40) diff++;
+if (OUT) await page.locator(cv).screenshot({ path: OUT + '/thumb_sheet_chord.png' });
+console.log('white px: none / +sheet / +chord', w0, w1, w2);
+ok('sheet card appears', w1 > w0 + 3000);
+console.log('changed samples after chord on', diff);
+ok('chord (tab fretboard) appears', diff > 500);
+// 저장 그림에도
+const dl = page.waitForEvent('download', { timeout: 20000 });
+await page.evaluate(() => { delete window.showSaveFilePicker; });
+await page.click('.thumb-side button:has-text("PNG")').catch(async () => page.click('button:has-text("PNG 저장")'));
+const f = await (await dl).path();
+console.log('saved', f);
+ok('saved PNG made', !!f);
+console.log(logs.join('\n')); await browser.close();

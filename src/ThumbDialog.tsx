@@ -17,6 +17,12 @@ interface Props {
   ratio: Ratio;
   videoName: string;
   projectTitle?: string;
+  /** 영상 화면 반전 (편집 화면의 '좌우·상하 반전'과 같게) */
+  flipOf?: (r: Ratio) => { x: boolean; y: boolean };
+  /** 그 장면(기준 영상 시간 s)의 악보 카드·코드표를 영상과 같은 자리에 그려 줌 */
+  overlay?: (ctx: CanvasRenderingContext2D, W: number, H: number, r: Ratio, s: number, show: { sheet: boolean; chord: boolean }) => void;
+  hasSheet?: boolean;
+  hasChord?: boolean;
 }
 
 const SIZE: Record<Ratio, [number, number]> = { '16:9': [1280, 720], '4:5': [1080, 1350], '9:16': [1080, 1920] };
@@ -44,7 +50,7 @@ function thumbSafe(ratio: Ratio, W: number, H: number) {
   return { l: W * 0.05, r: W * 0.95, t: H * 0.06, b: H * 0.86,
     cuts: [{ x: W * 0.84, y: H * 0.87, w: W * 0.14, h: H * 0.1, label: '영상 길이' }] };
 }
-const FACTORY = { sub: '', font: 'Pretendard', color: '#ffffff', size: 0.11, pos: 'bottom' as Pos, shade: true, tw: 700, sw: 700, ratio: null as Ratio | null, ratios: null as Ratio[] | null };
+const FACTORY = { sub: '', font: 'Pretendard', color: '#ffffff', size: 0.11, pos: 'bottom' as Pos, shade: true, tw: 700, sw: 700, showSheet: false, showChord: false, ratio: null as Ratio | null, ratios: null as Ratio[] | null };
 type Defaults = typeof FACTORY;
 const DKEY = 'pve.thumbDefaults';
 function loadDefaults(): Defaults {
@@ -82,6 +88,8 @@ export function ThumbDialog(p: Props) {
   const [size, setSize] = useState(last.size);
   const [pos, setPos] = useState(last.pos);
   const [shade, setShade] = useState(last.shade);
+  const [showSheet, setShowSheet] = useState(!!last.showSheet);   // 악보 카드 같이
+  const [showChord, setShowChord] = useState(!!last.showChord);   // 코드표(타브 지판) 같이
   const [tw, setTw] = useState(last.tw);
   const [sw, setSw] = useState(last.sw);
   const [fontsOpen, setFontsOpen] = useState(false);
@@ -111,11 +119,11 @@ export function ThumbDialog(p: Props) {
     window.addEventListener('keydown', k, true);
     return () => window.removeEventListener('keydown', k, true);
   }, []);
-  const st = useRef({ sel, views, title, sub, font, color, size, pos, shade, tw, sw, guide, imgs, selImg });
-  st.current = { sel, views, title, sub, font, color, size, pos, shade, tw, sw, guide, imgs, selImg };
-  Object.assign(last, { title, sub, font, color, size, pos, shade, tw, sw, ratios: sel, imgs });
+  const st = useRef({ sel, views, title, sub, font, color, size, pos, shade, tw, sw, guide, imgs, selImg, showSheet, showChord, t });
+  st.current = { sel, views, title, sub, font, color, size, pos, shade, tw, sw, guide, imgs, selImg, showSheet, showChord, t };
+  Object.assign(last, { title, sub, font, color, size, pos, shade, tw, sw, ratios: sel, imgs, showSheet, showChord });
   const touched = useRef(false);
-  const apply = (d: Defaults) => { setSub(d.sub); setFont(d.font); setColor(d.color); setSize(d.size); setPos(d.pos); setShade(d.shade); setTw(d.tw); setSw(d.sw); if (d.ratios?.length) setRatios(d.ratios); else if (d.ratio) setRatios([d.ratio]); };
+  const apply = (d: Defaults) => { setSub(d.sub); setFont(d.font); setColor(d.color); setSize(d.size); setPos(d.pos); setShade(d.shade); setShowSheet(!!d.showSheet); setShowChord(!!d.showChord); setTw(d.tw); setSw(d.sw); if (d.ratios?.length) setRatios(d.ratios); else if (d.ratio) setRatios([d.ratio]); };
   // 다른 PC에서 저장한 기본값이 있으면 불러오기 (아직 아무것도 안 바꿨을 때만)
   useEffect(() => {
     p.cloud?.getPref('thumbDefaults').then(v => {
@@ -125,7 +133,7 @@ export function ThumbDialog(p: Props) {
     }).catch(() => {});
   }, []);
   const saveDefaults = async () => {
-    const d: Defaults = { sub, font, color, size, pos, shade, tw, sw, ratio: sel[0], ratios: sel };
+    const d: Defaults = { sub, font, color, size, pos, shade, tw, sw, showSheet, showChord, ratio: sel[0], ratios: sel };
     try { localStorage.setItem(DKEY, JSON.stringify(d)); } catch {}
     try { await p.cloud?.setPref('thumbDefaults', d); } catch {}
     setMsg('지금 설정을 기본값으로 저장했어요. 다음에 썸네일을 열면 이 설정으로 시작해요.');
@@ -172,8 +180,14 @@ export function ThumbDialog(p: Props) {
     } else if (v && v.videoWidth) {
       const k = Math.max(W / v.videoWidth, H / v.videoHeight) * s.zoom;
       const dw = v.videoWidth * k, dh = v.videoHeight * k;
-      const x = (W - dw) / 2 + s.pan.x * Math.max(0, dw - W) / 2, y = (H - dh) / 2 + s.pan.y * Math.max(0, dh - H) / 2;
+      // 편집 화면에서 좌우·상하 반전한 영상이면 썸네일도 똑같이 (위치 옮기기 방향은 화면 그대로 느껴지게)
+      const fl = p.flipOf?.(ratio) || { x: false, y: false };
+      const px = fl.x ? -s.pan.x : s.pan.x, py = fl.y ? -s.pan.y : s.pan.y;
+      const x = (W - dw) / 2 + px * Math.max(0, dw - W) / 2, y = (H - dh) / 2 + py * Math.max(0, dh - H) / 2;
+      ctx.save();
+      if (fl.x || fl.y) { ctx.translate(W / 2, H / 2); ctx.scale(fl.x ? -1 : 1, fl.y ? -1 : 1); ctx.translate(-W / 2, -H / 2); }
       ctx.filter = filterCss(fx.filterOn === false ? NEUTRAL_FILTER : fx.filter); ctx.drawImage(v, x, y, dw, dh); ctx.filter = 'none';
+      ctx.restore();
       retouchFaces(ctx, W, H, fx.face);
     }
     if (s.shade && (s.title || s.sub)) {
@@ -181,6 +195,8 @@ export function ThumbDialog(p: Props) {
       if (g) { g.addColorStop(0, 'rgba(0,0,0,0.72)'); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
       else { ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.fillRect(0, 0, W, H); }
     }
+    // 악보 카드 · 코드표: 고른 장면 시간 그대로, 영상과 같은 자리·크기로 (글자 어둡게 한 막 위, 이미지·글자 아래)
+    if ((s.showSheet || s.showChord) && p.overlay) { ctx.save(); p.overlay(ctx, W, H, ratio, vid.current?.currentTime ?? s.t, { sheet: s.showSheet, chord: s.showChord }); ctx.restore(); }
     const base = Math.min(W, H), S = thumbSafe(ratio, W, H), maxW = S.r - S.l, cx = (S.l + S.r) / 2;
     // 얹은 이미지 (로고·사진): 글자 아래, 어둡게 한 막 위
     for (const m of s.imgs) {
@@ -408,6 +424,10 @@ export function ThumbDialog(p: Props) {
               </div>
             </div>
             <label className="switch"><input id="th-shade" type="checkbox" checked={shade} onChange={e => setShade(e.target.checked)} /><span>글자 뒤 어둡게</span></label>
+            {p.overlay && (<>
+              <label className="switch"><input id="th-sheet" type="checkbox" checked={showSheet} disabled={!p.hasSheet} onChange={e => setShowSheet(e.target.checked)} /><span>악보 카드 같이 {!p.hasSheet && <span className="dim small">(악보 없음)</span>}</span></label>
+              <label className="switch"><input id="th-chord" type="checkbox" checked={showChord} disabled={!p.hasChord} onChange={e => setShowChord(e.target.checked)} /><span>코드표 같이 <span className="dim small">{p.hasChord ? '(고른 장면의 코드표 · 타브 지판)' : '(코드표 없음)'}</span></span></label>
+            </>)}
             <label className="switch"><input id="th-guide" type="checkbox" checked={guide} onChange={e => setGuide(e.target.checked)} /><span>잘리는 곳 보기 <span className="dim small">(저장 그림엔 안 들어가요)</span></span></label>
             <button type="button" className="btn accent wide" onClick={save}>{sel.length > 1 ? `PNG ${sel.length}장 저장` : 'PNG 저장'}</button>
             <div className="row tight">

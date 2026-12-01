@@ -162,6 +162,13 @@ function drawOverlays(ctx: CanvasRenderingContext2D, W: number, H: number, t: nu
   }
 }
 
+/** 썸네일용: t 시간의 악보 카드·코드표만 (영상과 같은 자리·크기) */
+export function drawCardLayer(ctx: CanvasRenderingContext2D, W: number, H: number, t: number, env: Pick<Env, 'project' | 'sheet' | 'sheets' | 'layout'>, show: { sheet: boolean; chord: boolean }) {
+  const p = env.project;
+  if (show.sheet) { const sh = sheetAt(p, env.sheet, env.sheets, t); if (sh?.bars.length) drawCard(ctx, W, H, t, p, sh, env.layout); }
+  if (show.chord) drawCaptions(ctx, W, H, t, { ...p, captions: (p.captions || []).filter(c => c.chord) });
+}
+
 /** 영상 화면 변환 (손 따라가기가 켜진 영상이면 그 시간의 카메라 위치로) */
 function xfFor(env: Env, ratio: Ratio, id: string, v: HTMLVideoElement | null, W: number, H: number, t: number) {
   const xf = getXf(env.project, ratio, id);

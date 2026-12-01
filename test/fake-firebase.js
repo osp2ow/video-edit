@@ -10,17 +10,19 @@
   const authCbs = [];
   const setUser = (u) => { user = u; localStorage.setItem(AKEY, JSON.stringify(u)); authCbs.forEach(cb => setTimeout(() => cb(u), 10)); };
   let seq = 0;
+  const nested = (v, inArr) => Array.isArray(v) ? (inArr || v.some(x => nested(x, true))) : (v && typeof v === 'object' ? Object.values(v).some(x => nested(x, false)) : false);
   const docRef = (col, id) => ({
     id,
     async get() { const d = load(); const v = d[col]?.[id]; return { exists: !!v, data: () => v }; },
     async set(data, opts) {
       if (window.__FAKE_FAIL) throw new Error('offline');
+      if (nested(data)) throw new Error('Function DocumentReference.set() called with invalid data. Nested arrays are not supported.');   /* 진짜 Firestore처럼 배열 안의 배열 거부 */
       const d = load(); d[col] = d[col] || {};
       d[col][id] = opts && opts.merge ? { ...(d[col][id] || {}), ...data } : data;
       save(d); notify();
     },
     async delete() { const d = load(); if (d[col]) delete d[col][id]; save(d); notify(); },
-    async update(data) { const d = load(); if (!d[col]?.[id]) throw { code: 'not-found' }; d[col][id] = { ...d[col][id], ...data }; save(d); notify(); },
+    async update(data) { if (nested(data)) throw new Error('Nested arrays are not supported.'); const d = load(); if (!d[col]?.[id]) throw { code: 'not-found' }; d[col][id] = { ...d[col][id], ...data }; save(d); notify(); },
   });
   // 가짜 Storage (메모리)
   const blobs = window.__fakeBlobs = new Map();

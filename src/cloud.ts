@@ -1,6 +1,7 @@
 // Firebase(구글 로그인 + Firestore + Storage) — GitHub Pages 버전에서만 켜진다.
 // config.js 에 window.FIREBASE_CONFIG 와 window.APP_ADMINS 가 있어야 한다.
 import { CardLayout, Project, Ratio } from './model';
+import { storableFollow } from './follow';
 
 declare const firebase: any;
 
@@ -69,6 +70,8 @@ export interface Cloud {
 
 /** Firestore는 undefined 값을 받지 않으므로 JSON으로 한 번 걸러서 저장 */
 const clean = <T>(o: T): T => JSON.parse(JSON.stringify(o));
+/** 프로젝트 문서를 Firestore에 맞게: 손 따라가기 옛 기록(배열 안의 배열)은 저장이 통째로 거부되므로 두 줄로 바꿈 */
+const fixDoc = <T extends { project?: any }>(d: T): T => d.project?.follow ? { ...d, project: { ...d.project, follow: storableFollow(d.project.follow) } } : d;
 
 // ---------- 이번 달 내려받은 양 (요금 추정용, 이 컴퓨터 기준) ----------
 const dlKey = (d = new Date()) => `pve.dl.${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -143,12 +146,12 @@ export function initCloud(): Cloud | null {
     async createProject(d) {
       const ref = db.collection('projects').doc();
       const now = Date.now();
-      await ref.set(clean({ ...d, ownerUid: me!.uid, ownerName: me!.name, editedByUid: me!.uid, editedByName: me!.name, editSession: EDIT_SESSION, createdAt: now, updatedAt: now }));
+      await ref.set(clean({ ...fixDoc(d), ownerUid: me!.uid, ownerName: me!.name, editedByUid: me!.uid, editedByName: me!.name, editSession: EDIT_SESSION, createdAt: now, updatedAt: now }));
       return ref.id;
     },
     async saveProject(id, d) {
       // 만든 사람은 그대로 두고, 마지막으로 고친 사람만 기록 (모든 선생님이 같은 프로젝트를 함께 고침)
-      await db.collection('projects').doc(id).set(clean({ ...d, editedByUid: me!.uid, editedByName: me!.name, editSession: EDIT_SESSION, updatedAt: Date.now() }), { merge: true });
+      await db.collection('projects').doc(id).set(clean({ ...fixDoc(d), editedByUid: me!.uid, editedByName: me!.name, editSession: EDIT_SESSION, updatedAt: Date.now() }), { merge: true });
     },
     async deleteProject(id) { await db.collection('projects').doc(id).delete(); },
     async setFiles(id, files) {

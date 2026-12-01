@@ -9,12 +9,27 @@ export interface Follow {
   smooth: number;      // 카메라가 옮겨가는 데 걸리는 정도(초) — 작을수록 빠릿하게
   hand: -1 | 0 | 1;    // 따라갈 손: -1 자동(지판 위에서 많이 움직이는 손) · 0 화면 왼쪽 손 · 1 화면 오른쪽 손
   step: number;        // 분석 간격(초)
-  tr: [number[], number[]];   // 손 위치 기록: [x, y, x, y, …] (영상 기준 0~1, 못 찾으면 -1) — 0 = 화면 왼쪽 손, 1 = 오른쪽 손
+  ta?: number[]; tb?: number[];   // 손 위치 기록 (화면 왼쪽 손 / 오른쪽 손): [x, y, x, y, …] 영상 기준 0~1, 못 찾으면 -1
+  // ↑ 클라우드(Firestore)는 '배열 안의 배열'을 저장하지 못해서 두 줄로 나눠 둠 (예전 tr: [[…], […]] 은 저장이 통째로 실패했음)
+  tr?: [number[], number[]];   // (옛 형식) 손 위치 기록: [x, y, x, y, …] (영상 기준 0~1, 못 찾으면 -1) — 0 = 화면 왼쪽 손, 1 = 오른쪽 손
   dz?: number;         // 가만히 있는 범위 (보이는 화면 폭에 대한 비율, 기본 0.22)
 }
 export const defaultFollow = (): Omit<Follow, 'tr' | 'step'> => ({ on: true, zoom: 1.6, smooth: 0.45, hand: -1 });
 
 export const followOf = (p: Project, id: string): Follow | null => (p as any).follow?.[id] || null;
+/** 두 손 기록 (새 형식 ta/tb, 옛 형식 tr 둘 다) */
+export const tracksOf = (f: Follow): [number[], number[]] => [f.ta || f.tr?.[0] || [], f.tb || f.tr?.[1] || []];
+/** 클라우드에 저장할 수 있게: 옛 형식(배열 안의 배열)을 두 줄로 */
+export function storableFollow(m: Record<string, Follow> | undefined) {
+  if (!m) return m;
+  const out: Record<string, Follow> = {};
+  for (const [id, f] of Object.entries(m)) {
+    if (!f) continue;
+    const { tr, ...rest } = f;
+    out[id] = tr ? { ...rest, ta: f.ta || tr[0] || [], tb: f.tb || tr[1] || [] } : rest;
+  }
+  return out;
+}
 
 /** 자동일 때 어느 손을 따라갈지: 좌우로 더 많이 움직이는 손 (지판을 오르내리는 손) */
 export function pickHand(f: Follow): 0 | 1 {
@@ -25,7 +40,8 @@ export function pickHand(f: Follow): 0 | 1 {
     const m = xs.reduce((s, v) => s + v, 0) / xs.length;
     return Math.sqrt(xs.reduce((s, v) => s + (v - m) ** 2, 0) / xs.length) * Math.min(1, xs.length / (a.length / 2) * 2);
   };
-  return spread(f.tr[0]) > spread(f.tr[1]) ? 0 : 1;
+  const [a, b] = tracksOf(f);
+  return spread(a) > spread(b) ? 0 : 1;
 }
 
 /** 보이는 화면이 영상의 몇 분의 몇인지 (가로, 세로) — 화면을 꽉 채운 뒤 zoom배 */
@@ -37,7 +53,7 @@ const cache = new Map<string, { x: Float32Array; y: Float32Array; step: number }
 
 /** 카메라 길: 손이 '가만히 있는 범위' 안에서 움직이면 그대로, 벗어나면 손 쪽으로 옮겨가되 부드럽게 (앞뒤로 두 번씩 매끄럽게 → 늦지 않고 자연스러운 팬) */
 export function followPath(f: Follow, va: number, ca: number) {
-  const hand = pickHand(f), tr = f.tr[hand], n = tr.length >> 1;
+  const hand = pickHand(f), tr = tracksOf(f)[hand], n = tr.length >> 1;
   const key = [hand, f.zoom, f.smooth, f.dz ?? '', va.toFixed(3), ca.toFixed(3), f.step, n, tr.slice(0, 8).join(','), tr.slice(-8).join(',')].join('|');
   const hit = cache.get(key); if (hit) return hit;
   // 1) 못 찾은 칸 채우기 (앞뒤 아는 값 유지) — 아예 없으면 가운데
@@ -89,7 +105,7 @@ export function followCenter(f: Follow, s: number, va: number, ca: number) {
 /** 손 따라가기가 켜진 영상이면 화면 변환을 바꿔서 돌려줌 (화면을 꽉 채우고 zoom배 확대 · 손이 가운데 오게 · 빈 곳은 안 보이게) */
 export function followXf(p: Project, id: string, xf: VideoXf, s: number, vw: number, vh: number, W: number, H: number): VideoXf {
   const f = followOf(p, id);
-  if (!f || !f.on || !f.tr?.[0]?.length || !vw || !vh) return xf;
+  if (!f || !f.on || !tracksOf(f)[0].length || !vw || !vh) return xf;
   const va = vw / vh, ca = W / H;
   const c0 = followCenter(f, s, va, ca);
   const c = { x: xf.flipX ? 1 - c0.x : c0.x, y: xf.flipY ? 1 - c0.y : c0.y };   // 반전한 영상이면 손 위치도 뒤집어서

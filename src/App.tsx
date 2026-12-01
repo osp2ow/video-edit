@@ -1552,7 +1552,7 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
       if (r.found < 0.15) setMsg({ kind: 'warn', text: `손을 거의 못 찾았어요 (장면의 ${Math.round(r.found * 100)}%). 손이 너무 작거나 어두우면 잘 안 돼요.` });
       else setMsg({ kind: 'ok', text: `손을 찾았어요 (장면의 ${Math.round(r.found * 100)}%) — 확대·따라가는 속도를 맞춰 보세요.` });
       const p = projRef.current, old = followOf(p, id);
-      setProject({ follow: { ...(p.follow || {}), [id]: { ...defaultFollow(), ...(old ? { zoom: old.zoom, smooth: old.smooth, hand: old.hand, dz: old.dz } : {}), on: true, step: r.step, tr: r.tr } } });
+      setProject({ follow: { ...(p.follow || {}), [id]: { ...defaultFollow(), ...(old ? { zoom: old.zoom, smooth: old.smooth, hand: old.hand, dz: old.dz } : {}), on: true, step: r.step, ta: r.tr[0], tb: r.tr[1], tr: undefined } } });
     } catch (e: any) {
       if (e?.message !== '멈춤') setMsg({ kind: 'warn', text: e?.message || '손을 찾지 못했어요.' });
     } finally { setFollowBusy(null); }

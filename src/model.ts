@@ -273,7 +273,7 @@ export type CutSnap = 'bar' | 'beat' | 'off';
 export interface VideoXf { x: number; y: number; scale: number; crop: { l: number; t: number; r: number; b: number }; rot?: number; rotFill?: boolean; bg?: 'blur'; flipX?: boolean; flipY?: boolean }   // flipX/flipY: 좌우·상하 반전 · bg: 영상이 화면을 다 못 채울 때 빈 곳을 같은 영상의 흐린 확대본으로 (손 따라가기에서 덜 확대할 때)   // rot: 수평 맞추기 회전(도) · rotFill: 돌려서 생긴 빈 모서리가 안 보이게 자동 확대 (기본 켜짐)
 export const defaultXf = (): VideoXf => ({ x: 0, y: 0, scale: 1, crop: { l: 0, t: 0, r: 0, b: 0 } });
 
-export type CaptionAnim = 'none' | 'fade' | 'pop' | 'up' | 'type';
+export type CaptionAnim = 'none' | 'fade' | 'pop' | 'up' | 'down' | 'left' | 'right' | 'zoom' | 'bounce' | 'blur' | 'shake' | 'flip' | 'type' | 'word';
 export interface CaptionStyle {
   font: string; weight: number; size: number; letter: number; lineH: number; align: 'left' | 'center' | 'right';
   color: string;
@@ -282,6 +282,7 @@ export interface CaptionStyle {
   box: boolean; boxColor: string; boxOpacity: number; boxPad: number; boxRadius: number;
   x: number; y: number;
   anim: CaptionAnim;
+  typeSpeed?: number;   // '타자'·'단어씩' 속도: 1초에 나오는 글자 수 (없으면 예전처럼 글자당 0.05초·최대 1.2초)
 }
 export interface Caption { id: string; start: number; end: number; text: string; style?: Partial<CaptionStyle>; pos?: Partial<Record<Ratio, { x: number; y: number }>>; chord?: ChordRef }   // pos: 이 자막만의 위치 (화면 비율별) · chord: 글자 대신 기타 코드표 (text = 코드 이름)
 /** 자막 줄에 들어가는 기타 코드표: 사용자가 직접 찍은 코드 이름·점 (chords.ts의 ChordData) */

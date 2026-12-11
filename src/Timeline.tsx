@@ -87,13 +87,33 @@ function setRowH(h: number) {
 try { const v = Number(localStorage.getItem('pve.tl.row')); if (v) setRowH(v); } catch { /* 저장 불가 */ }
 // 스크롤되는 영역 안의 좌표(눈금 아래부터 0)
 const A_Y = GAP;
-const CROW = 26;
 const C_Y = A_Y + AROW + GAP;          // 자막 줄
 const FROW = 26;
 const KROW = 26;
-const K_Y = C_Y + CROW + GAP;          // 악보 카드 줄 (보이는 구간)
-const F_Y = K_Y + KROW + GAP;          // 효과 줄 (확대 구간 · 펀치 지점)
-const ROWS_Y = F_Y + FROW + GAP;
+// 자막 줄은 겹친 자막이 있으면 위아래 칸(최대 4칸)으로 나뉘어 높아짐 → 그 아래 줄들도 같이 내려감
+const CAP_LANE_H = 22;
+let CROW = 26;
+let K_Y = C_Y + CROW + GAP;            // 악보 카드 줄 (보이는 구간)
+let F_Y = K_Y + KROW + GAP;            // 효과 줄 (확대 구간 · 펀치 지점)
+let ROWS_Y = F_Y + FROW + GAP;
+let CAP_LANES = 1;
+function setCapLanes(n: number) {
+  CAP_LANES = Math.max(1, Math.min(4, n));
+  CROW = CAP_LANES === 1 ? 26 : 4 + CAP_LANES * CAP_LANE_H;
+  K_Y = C_Y + CROW + GAP; F_Y = K_Y + KROW + GAP; ROWS_Y = F_Y + FROW + GAP;
+}
+/** 자막 칸 (겹치면 아래 칸으로): 시작 순으로 앞 칸이 비는 첫 칸에 */
+function laneOf<T extends { id: string; start: number; end: number }>(list: T[]) {
+  const lane = new Map<string, number>(), ends: number[] = [];
+  for (const c of [...list].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    let k = ends.findIndex(e => e <= c.start + 1e-3);
+    if (k < 0) { k = ends.length; ends.push(c.end); } else ends[k] = c.end;
+    lane.set(c.id, Math.min(3, k));
+  }
+  return { lane, n: Math.max(1, ends.length) };
+}
+/** 자막 하나의 세로 자리 (칸) */
+const capBand = (k: number) => CAP_LANES === 1 ? { y: C_Y + 2, h: CROW - 4 } : { y: C_Y + 2 + k * CAP_LANE_H, h: CAP_LANE_H - 2 };
 const LANE = { flash: 6, punch: 13, shake: 20 } as const; // 효과 줄 안에서 종류별 높이
 
 /** 소리가 없는 영상도 기준 영상 줄에 조각이 보이고 자르기·옮기기가 되게 (파형만 없음) */
@@ -149,6 +169,7 @@ export function Timeline(props: Props) {
     return null;
   };
   const geo = () => {
+    setCapLanes(laneOf(capItems()).n);   // 겹친 자막 칸 수에 따라 자막 줄 높이
     const n = rowIds().length;
     const contentH = ROWS_Y + n * (ROW + GAP) + 2;
     const visH = Math.min(contentH, MAX_VIS);
@@ -330,33 +351,35 @@ export function Timeline(props: Props) {
       label(ctx, '결과물', A_Y + 3, psel ? C.accent : C.text, psel);
       if (psel) { ctx.strokeStyle = C.accent; ctx.lineWidth = 2; ctx.strokeRect(1, A_Y + 1, cw - 2, AROW - 2); ctx.fillStyle = C.accent; ctx.fillRect(0, A_Y, 5, AROW); }
     }
-    // 자막 줄
+    // 자막 줄 (겹친 자막은 위아래 칸으로 나눠서 따로 고를 수 있게)
     {
       ctx.fillStyle = 'rgba(255,255,255,0.025)'; ctx.fillRect(0, C_Y, cw, CROW);
       ctx.font = '600 12px "IBM Plex Sans KR", sans-serif'; ctx.textBaseline = 'middle';
-      for (const c of capItems()) {
+      const items = capItems(), lanes = laneOf(items).lane;
+      for (const c of items) {
         const xa = X(c.start), xb = X(c.end);
         if (xb < 0 || xa > cw) continue;
+        const band = capBand(lanes.get(c.id) || 0), cy = band.y + band.h / 2;
         const sel = allSel.current || (!c.card && msel.current.has('cap:' + c.id)) || (c.card ? live.current.selCard === c.card : c.id === live.current.selCaption);
         const isChord = !!(c as any).chord;   // 기타 코드표는 초록색
         ctx.fillStyle = c.card ? (sel ? '#a9cbff' : 'rgba(127,178,255,0.8)') : isChord ? (sel ? '#c6f5d3' : 'rgba(150,225,170,0.82)') : sel ? '#ffd27a' : 'rgba(236,230,218,0.78)';
-        ctx.beginPath(); ctx.roundRect(xa, C_Y + 2, Math.max(3, xb - xa), CROW - 4, 4); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(xa, band.y, Math.max(3, xb - xa), band.h, 4); ctx.fill();
         if (sel) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); }
         const pgs = c.card === 'outro' ? cardPages(getFx(p).outro) : [];
         if (pgs.length > 1) {
           // 엔딩 카드 안에서 바뀌는 문구들: 경계선 + 문구마다 글자
           pgs.forEach((pg, i) => {
             const pa = X(c.start + pg.at), pb = i + 1 < pgs.length ? X(c.start + pgs[i + 1].at) : xb;
-            if (i > 0) { ctx.fillStyle = '#1b1712'; ctx.fillRect(Math.round(pa) - 1, C_Y + 2, 2, CROW - 4); }
+            if (i > 0) { ctx.fillStyle = '#1b1712'; ctx.fillRect(Math.round(pa) - 1, band.y, 2, band.h); }
             if (pb - pa > 16) {
-              ctx.save(); ctx.beginPath(); ctx.rect(pa + 4, C_Y, pb - pa - 8, CROW); ctx.clip();
-              ctx.fillStyle = '#1b1712'; ctx.fillText((i === 0 ? '엔딩 · ' : '') + ((pg.title || pg.sub || '(빈 문구)').replace(/\n/g, ' ')), Math.round(pa + 6), C_Y + CROW / 2);
+              ctx.save(); ctx.beginPath(); ctx.rect(pa + 4, band.y, pb - pa - 8, band.h); ctx.clip();
+              ctx.fillStyle = '#1b1712'; ctx.fillText((i === 0 ? '엔딩 · ' : '') + ((pg.title || pg.sub || '(빈 문구)').replace(/\n/g, ' ')), Math.round(pa + 6), cy);
               ctx.restore();
             }
           });
         } else if (xb - xa > 20) {
-          ctx.save(); ctx.beginPath(); ctx.rect(xa + 4, C_Y, xb - xa - 8, CROW); ctx.clip();
-          ctx.fillStyle = '#1b1712'; ctx.fillText((c.text || '').replace(/\n/g, ' '), Math.round(xa + 6), C_Y + CROW / 2);
+          ctx.save(); ctx.beginPath(); ctx.rect(xa + 4, band.y, xb - xa - 8, band.h); ctx.clip();
+          ctx.fillStyle = '#1b1712'; ctx.fillText((c.text || '').replace(/\n/g, ' '), Math.round(xa + 6), cy);
           ctx.restore();
         }
       }
@@ -953,7 +976,7 @@ export function Timeline(props: Props) {
   /** 누른 곳의 요소 키 (여러 개 선택용) */
   const itemKeyAt = (clientX: number, clientY: number): string | null => {
     const tr = trackAt(clientY), lp = live.current;
-    if (tr === 'captions') { const h = captionAt(clientX); return h && !h.c.card ? 'cap:' + h.c.id : null; }
+    if (tr === 'captions') { const h = captionAt(clientX, clientY); return h && !h.c.card ? 'cap:' + h.c.id : null; }
     if (tr === 'sheetcard') { const h = sheetAt(clientX); return h ? 'sheet:' + h.c.id : null; }
     if (tr === 'fx') { const h = fxAt(clientX, clientY); return h ? h.kind + ':' + h.id : null; }
     if (tr === 'main') { const c = clipUnder(clientX); return c ? 'clip:' + c.id : null; }
@@ -1254,10 +1277,16 @@ export function Timeline(props: Props) {
   }, []);
   const zoomRef = useRef<(f: number, at?: number) => void>(() => {});
   const capDrag = useRef<{ id: string; mode: 'move' | 'start' | 'end' | 'page'; grab: number; len: number; base?: Caption[]; page?: string } | null>(null);
-  const captionAt = (clientX: number) => {
+  const captionAt = (clientX: number, clientY?: number) => {
     const r = canvas.current!.getBoundingClientRect();
     const x = clientX - r.left, v = view.current;
-    const list = capItems();
+    let list = capItems();
+    // 겹친 자막: 누른 높이의 칸에 있는 자막만
+    if (clientY !== undefined && CAP_LANES > 1) {
+      const y = clientY - r.top - RULER + scrollY.current, lanes = laneOf(list).lane;
+      const k = Math.max(0, Math.min(CAP_LANES - 1, Math.floor((y - C_Y - 2) / CAP_LANE_H)));
+      list = list.filter(c => (lanes.get(c.id) || 0) === k);
+    }
     // 붙어 있는 두 자막의 경계에서는 지금 골라 둔 자막의 끝을 먼저 잡음 (A를 골랐으면 A가 줄어들게)
     const selId = live.current.selCaption;
     const sc = selId ? list.find(c => c.id === selId) : null;
@@ -1372,7 +1401,7 @@ export function Timeline(props: Props) {
     }
     if (allSel.current) {
       const lp = live.current, rr = rowAt(e.clientY);
-      const onItem = (tr === 'captions' && !!captionAt(e.clientX)) || (tr === 'sheetcard' && !!sheetAt(e.clientX)) || (tr === 'fx' && !!fxAt(e.clientX, e.clientY))
+      const onItem = (tr === 'captions' && !!captionAt(e.clientX, e.clientY)) || (tr === 'sheetcard' && !!sheetAt(e.clientX)) || (tr === 'fx' && !!fxAt(e.clientX, e.clientY))
         || (rr === 'main' && !!clipUnder(e.clientX)) || (tr === 'program' && cutNear(e) >= 0);
       if (onItem) { groupDrag.current = { x0: e.clientX, P0: lp.project, moved: false }; return; }
       allSel.current = false;
@@ -1478,7 +1507,7 @@ export function Timeline(props: Props) {
       }
       if (selSheet.current) { selSheet.current = null; force(n => n + 1); }
     } else if (tr === 'captions') {
-      const hitc = captionAt(e.clientX);
+      const hitc = captionAt(e.clientX, e.clientY);
       if (hitc && hitc.c.card) {
         live.current.onSelectCaption(null); live.current.onSelectCard(hitc.c.card);
         capDrag.current = { id: hitc.c.id, mode: hitc.mode, grab: timeAt(e.clientX) - hitc.c.start, len: hitc.c.end - hitc.c.start, page: (hitc as any).page };
@@ -1821,7 +1850,7 @@ export function Timeline(props: Props) {
       return;
     }
     if (trackAt(e.clientY) === 'captions' && !seeking.current && dragCut.current === null) {
-      const h = captionAt(e.clientX);
+      const h = captionAt(e.clientX, e.clientY);
       e.currentTarget.style.cursor = h ? (h.mode === 'move' ? 'grab' : 'ew-resize') : 'text';
       return;
     }
@@ -1913,7 +1942,7 @@ export function Timeline(props: Props) {
       selSheet.current = id;
       return;
     }
-    if (trackAt(e.clientY) === 'captions') { const h = captionAt(e.clientX); if (h?.c.card) live.current.onSelectCard(h.c.card, true); else if (h) live.current.onEditCaption(h.c.id); return; }
+    if (trackAt(e.clientY) === 'captions') { const h = captionAt(e.clientX, e.clientY); if (h?.c.card) live.current.onSelectCard(h.c.card, true); else if (h) live.current.onEditCaption(h.c.id); return; }
     const ci = cutNear(e);
     if (ci >= 0) live.current.onCuts(normalizeCuts(live.current.project.cuts.filter((_, k) => k !== ci)));
   };

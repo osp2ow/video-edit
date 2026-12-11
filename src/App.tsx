@@ -139,7 +139,8 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
   const [sheet, setSheet] = useState<SheetData | null>(null);
   (window as any).__pveSheet = () => sheet;
   useEffect(() => { setTabSource(sheet?.tab, sheet?.bars.length || 0); }, [sheet]);
-  (window as any).__pveTabAt = (t: number) => tabCaption(projRef.current, t);   // 점검용   // 기타 타브 → 지판 (미리보기·추출 둘 다)   // 점검용 (찾은 마디)
+  (window as any).__pveTabAt = (t: number) => tabCaption(projRef.current, t);   // 점검용
+  (window as any).__pveSet = (patch: Partial<Project>) => setProject(patch);   // 점검용 (테스트에서 프로젝트 값 넣기)
   // 두 번째부터 넣은 악보들 (악보 조각의 sheet 이름으로 고름)
   const [extraSheets, setExtraSheets] = useState<SheetData[]>([]);
   const [extraRecs, setExtraRecs] = useState<XRec[]>([]);
@@ -173,6 +174,7 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
   const tnow = () => transportRef.current?.time() ?? 0;   // 타임라인 시간
   const [capScope, setCapScope] = useState<'one' | 'all'>('one');   // 자막 꾸미기 적용 범위 (기본: 이 자막만)
   const [posScope, setPosScope] = useState<'one' | 'all'>('one');   // 자막 위치 적용 범위 (기본: 이 자막만)
+  const [sizeScope, setSizeScope] = useState<'one' | 'all'>('one');   // 자막 글자 크기 적용 범위 (기본: 이 자막만)
   const [now, setNow] = useState(0);
   const [angles, setAngles] = useState<Angle[]>([]);
   const [exportOpen, setExportOpen] = useState(false);
@@ -1742,15 +1744,24 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
     cloud.getPref('chordLib').then((v: any) => { if (Array.isArray(v) && v.length) { setChordLib(v); try { localStorage.setItem('pve.chordLib', JSON.stringify(v)); } catch { /* */ } } }).catch(() => {});
     // eslint-disable-next-line
   }, [user?.uid]);
-  useEffect(() => { setCapScope('one'); setPosScope('one'); }, [selCaption]);   // 다른 자막을 고르면 다시 '이 자막만'
+  useEffect(() => { setCapScope('one'); setPosScope('one'); setSizeScope('one'); }, [selCaption]);   // 다른 자막을 고르면 다시 '이 자막만'
   // 자막 패널이 다루는 자막 (코드표를 고른 상태면 없음 — 넓은 세로 화면에선 두 패널이 같이 보여서, 자막 패널을 만지면 코드표가 바뀌던 것 막음)
   const textCap = selCap && !selCap.chord ? selCap : null;
   const capEditStyle = textCap ? styleFor(project, ratio, textCap) : capStyle;
   /** 글꼴·위치는 늘 공통, 나머지(색·테두리·그림자·상자·등장 효과)는 capScope대로 — 기본은 이 자막만 */
   const applyCapPatch = (patch: Partial<CaptionStyle>, id: string | null) => {
     const p = projRef.current, shared: any = {}, look: any = {};
-    for (const k of Object.keys(patch) as (keyof CaptionStyle)[]) ((CAP_SHARED.includes(k) ? shared : look) as any)[k] = patch[k];
+    const { size, ...rest } = patch;
+    for (const k of Object.keys(rest) as (keyof CaptionStyle)[]) ((CAP_SHARED.includes(k) ? shared : look) as any)[k] = (rest as any)[k];
     let common = captionStyleOf(p, ratio), caps = p.captions || [];
+    // 글자 크기: '이 자막만'이면 그 자막에만, '모든 자막에'면 공통 크기로 하고 자막마다 따로 둔 크기는 지움
+    if (size !== undefined) {
+      if (id && sizeScope === 'one') caps = caps.map(c => c.id === id ? { ...c, style: { ...(ownLook(c) || {}), size } } : c);
+      else {
+        common = { ...common, size };
+        caps = caps.map(c => { if (c.style?.size === undefined) return c; const { size: _s, ...st } = c.style; return Object.keys(st).length ? { ...c, style: st } : (({ style: _x, ...r }) => r as Caption)(c); });
+      }
+    }
     // 위치: '이 자막만'이면 그 자막에만 (화면 비율별), '모든 자막에'면 공통 위치로 하고 자막마다 따로 둔 위치는 지움
     if ('x' in shared || 'y' in shared) {
       const pos: { x?: number; y?: number } = {};
@@ -1840,7 +1851,7 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
   useEffect(() => { if (!split && studioOpen && chordOpen) setChordOpenS(false); }, [split]);   // 나란히 칸에서 둘 다 열어 둔 채 좁아지면 하나만
   const capPanel = (
           <CaptionStudio captions={captions.filter(c => !c.chord)} sel={textCap} onSelect={setSelCaption} onAdd={addCaption} onUpdate={updateCaption} onDelete={deleteCaption}
-            onSeek={seek} now={tnow} style={capEditStyle} scope={capScope} setScope={setCapScope} posScope={posScope} setPosScope={setPosScope} hasOwnPos={!!(textCap && ownPos(textCap, ratio))} onResetPos={resetCapPos} hasOwn={!!(textCap && ownLook(textCap))} onResetLook={resetCapLook} setStyle={setCapPatch}
+            onSeek={seek} now={tnow} style={capEditStyle} scope={capScope} setScope={setCapScope} posScope={posScope} setPosScope={setPosScope} sizeScope={sizeScope} setSizeScope={setSizeScope} hasOwnPos={!!(textCap && ownPos(textCap, ratio))} onResetPos={resetCapPos} hasOwn={!!(textCap && ownLook(textCap))} onResetLook={resetCapLook} setStyle={setCapPatch}
             onClose={split ? undefined : () => setStudioOpen(false)} focusKey={capFocus} disabled={!hasVideo} />
   );
   const chordPanel = (

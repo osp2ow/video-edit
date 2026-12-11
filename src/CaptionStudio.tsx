@@ -14,7 +14,7 @@ export const CAPTION_FONTS: [string, string][] = [
   ['Nanum Myeongjo', '나눔명조'], ['Noto Serif KR', '노토 세리프'], ['Gowun Batang', '고운바탕'], ['Song Myung', '송명'],
   ['Gowun Dodum', '고운돋움'], ['Nanum Pen Script', '나눔손글씨 펜'], ['Gaegu', '개구'], ['Dongle', '동글'],
 ];
-const ANIMS: [CaptionAnim, string][] = [['none', '없음'], ['fade', '페이드'], ['pop', '팝'], ['up', '아래에서'], ['type', '타자']];
+const ANIMS: [CaptionAnim, string][] = [['none', '없음'], ['fade', '페이드'], ['pop', '팝'], ['up', '아래에서'], ['down', '위에서'], ['left', '왼쪽에서'], ['right', '오른쪽에서'], ['zoom', '확대'], ['bounce', '통통'], ['blur', '흐림→선명'], ['shake', '흔들림'], ['flip', '펼치기'], ['type', '타자'], ['word', '단어씩']];
 const COLORS = ['#ffffff', '#ffe14d', '#ff8a1f', '#ff5c7a', '#56c2b4', '#7fb2ff', '#111111'];
 
 interface Props {
@@ -31,6 +31,8 @@ interface Props {
   setScope: (s: 'one' | 'all') => void;
   hasOwn: boolean;                  // 고른 자막에 자기 꾸미기가 있는지
   posScope: 'one' | 'all';          // 위치를 이 자막만 / 모든 자막에
+  sizeScope?: 'one' | 'all';        // 글자 크기를 이 자막만 / 모든 자막에
+  setSizeScope?: (s: 'one' | 'all') => void;
   setPosScope: (s: 'one' | 'all') => void;
   hasOwnPos: boolean;               // 고른 자막에 자기 위치가 있는지
   onResetPos: () => void;
@@ -97,7 +99,7 @@ export function CaptionStudio(p: Props) {
       )}
 
       <div className="cs-group">
-        <h3>글꼴 <span className="dim small">· 모든 자막 공통</span></h3>
+        <h3>글꼴 <span className="dim small">· 모든 자막 공통 (크기는 자막마다 따로 할 수 있어요)</span></h3>
         <button type="button" className={`font-pick ${fontsOpen ? 'open' : ''}`} aria-expanded={fontsOpen} aria-controls="font-grid" onClick={() => setFontsOpen(o => !o)}>
           <span className="fp-name" style={{ fontFamily: `"${st.font}", sans-serif` }}>{fontName}</span><span className="fp-arr" aria-hidden="true">▾</span>
         </button>
@@ -115,7 +117,13 @@ export function CaptionStudio(p: Props) {
             <button key={w} type="button" className={st.weight === w ? 'on' : ''} onClick={() => set({ weight: w })}>{n}</button>
           ))}
         </div>
-        <Range id="cs-size" label="크기" v={st.size} min={0.025} max={0.14} step={0.001} fmt={v => String(Math.round(v * 1000))} on={v => set({ size: v })} />
+        {p.sel && p.setSizeScope && (
+          <div className="seg small" role="radiogroup" aria-label="글자 크기 적용 범위">
+            <button type="button" id="cs-size-one" role="radio" aria-checked={p.sizeScope === 'one'} className={p.sizeScope === 'one' ? 'on' : ''} onClick={() => p.setSizeScope!('one')}>크기: 이 자막만</button>
+            <button type="button" id="cs-size-all" role="radio" aria-checked={p.sizeScope === 'all'} className={p.sizeScope === 'all' ? 'on' : ''} onClick={() => p.setSizeScope!('all')}>모든 자막에</button>
+          </div>
+        )}
+        <Range id="cs-size" label={p.sel && p.sizeScope === 'one' ? '크기 (이 자막)' : '크기'} v={st.size} min={0.025} max={0.14} step={0.001} fmt={v => String(Math.round(v * 1000))} on={v => set({ size: v })} />
         <Range id="cs-letter" label="자간" v={st.letter} min={-0.08} max={0.4} step={0.01} fmt={v => v.toFixed(2)} on={v => set({ letter: v })} />
         <Range id="cs-lineh" label="줄 간격" v={st.lineH} min={1} max={2} step={0.05} fmt={v => v.toFixed(2)} on={v => set({ lineH: v })} />
         <div className="seg small">
@@ -186,6 +194,10 @@ export function CaptionStudio(p: Props) {
         <div className="chips">
           {ANIMS.map(([a, n]) => <button key={a} type="button" className={st.anim === a ? 'on' : ''} onClick={() => set({ anim: a })}>{n}</button>)}
         </div>
+        {(st.anim === 'type' || st.anim === 'word') && (
+          <Range id="cs-tspeed" label={st.anim === 'type' ? '타자 속도' : '나오는 속도'} v={st.typeSpeed ?? 20} min={4} max={60} step={1}
+            fmt={v => `1초에 ${Math.round(v)}글자`} on={v => set({ typeSpeed: v })} />
+        )}
       </div>
     </aside>
   );

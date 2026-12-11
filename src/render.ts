@@ -378,7 +378,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, W: number, H: number,
 export const captionStyleOf = (p: Project, ratio: Ratio): CaptionStyle => normCaptionStyle(p.captionStyles?.[ratio] ?? (ratio === '4:5' ? p.captionStyles?.['9:16'] : undefined), ratio);
 /** 자막 하나에 실제로 쓰이는 스타일 (자막별 설정이 있으면 덮어씀) */
 /** 글꼴(폰트·굵기·크기·자간·줄 간격·정렬)과 위치는 모든 자막 공통 */
-export const CAP_SHARED: (keyof CaptionStyle)[] = ['font', 'weight', 'size', 'letter', 'lineH', 'align', 'x', 'y'];
+export const CAP_SHARED: (keyof CaptionStyle)[] = ['font', 'weight', 'letter', 'lineH', 'align', 'x', 'y'];   // 크기(size)는 자막마다 따로 정할 수 있음
 /** 이 자막만의 꾸미기 (글꼴 항목은 빼고) — 없으면 null */
 export function ownLook(c: Caption): Partial<CaptionStyle> | null {
   if (!c.style) return null;
@@ -629,23 +629,50 @@ export function drawCaption(ctx: CanvasRenderingContext2D, W: number, H: number,
   }
   const b = cachedBox(ctx, W, H, c, st);
   const dt = t - c.start, left = c.end - t;
-  let alpha = 1, scale = 1, dy = 0, text = c.text;
-  if (st.anim === 'fade') alpha = Math.max(0, Math.min(1, dt / 0.2, left / 0.2));
-  else if (st.anim === 'pop') {
-    const k = Math.min(1, dt / 0.28), c1 = 1.70158, c3 = c1 + 1;
-    scale = 0.6 + 0.4 * (1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2)); // 살짝 튀어나왔다 자리잡기
-    alpha = Math.min(1, dt / 0.08, left / 0.15);
-  }
-  else if (st.anim === 'up') { const k = Math.min(1, dt / 0.3); dy = (1 - (1 - Math.pow(1 - k, 3))) * H * 0.03; alpha = Math.min(1, dt / 0.25, left / 0.2); }
-  else if (st.anim === 'type') {
-    const chars = Array.from(c.text), dur = Math.min(1.2, chars.length * 0.05);
-    text = chars.slice(0, Math.max(1, Math.ceil(chars.length * Math.min(1, dt / dur)))).join('');
+  let alpha = 1, scale = 1, sy = 1, dx = 0, dy = 0, blur = 0, text = c.text;
+  const easeOut = (k: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
+  const fadeOut = Math.min(1, left / 0.18);
+  switch (st.anim) {
+    case 'fade': alpha = Math.max(0, Math.min(1, dt / 0.2, left / 0.2)); break;
+    case 'pop': {
+      const k = Math.min(1, dt / 0.28), c1 = 1.70158, c3 = c1 + 1;
+      scale = 0.6 + 0.4 * (1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2)); // 살짝 튀어나왔다 자리잡기
+      alpha = Math.min(1, dt / 0.08, left / 0.15); break;
+    }
+    case 'up': dy = (1 - easeOut(dt / 0.3)) * H * 0.03; alpha = Math.min(1, dt / 0.25, left / 0.2); break;
+    case 'down': dy = -(1 - easeOut(dt / 0.3)) * H * 0.03; alpha = Math.min(1, dt / 0.25, left / 0.2); break;   // 위에서 내려옴
+    case 'left': dx = -(1 - easeOut(dt / 0.35)) * W * 0.12; alpha = Math.min(1, dt / 0.2, fadeOut); break;   // 왼쪽에서 밀려 들어옴
+    case 'right': dx = (1 - easeOut(dt / 0.35)) * W * 0.12; alpha = Math.min(1, dt / 0.2, fadeOut); break;
+    case 'zoom': scale = 1 + 0.7 * (1 - easeOut(dt / 0.32)); alpha = Math.min(1, dt / 0.18, fadeOut); break;   // 크게 있다가 제자리로
+    case 'bounce': {   // 위에서 떨어져 통통 튐
+      const k = Math.min(1, dt / 0.6);
+      const bo = (x: number) => { const n = 7.5625, d = 2.75; if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75; if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375; return n * (x -= 2.625 / d) * x + 0.984375; };
+      dy = -(1 - bo(k)) * H * 0.08; alpha = Math.min(1, dt / 0.1, fadeOut); break;
+    }
+    case 'blur': blur = (1 - easeOut(dt / 0.4)) * H * 0.012; alpha = Math.min(1, dt / 0.25, fadeOut); break;   // 흐릿했다 또렷하게
+    case 'shake': { const k = Math.min(1, dt / 0.45); dx = Math.sin(dt * 55) * (1 - k) * W * 0.012; alpha = Math.min(1, dt / 0.06, fadeOut); break; }   // 나오면서 좌우로 흔들림
+    case 'flip': sy = Math.max(0.02, easeOut(dt / 0.28)); alpha = Math.min(1, dt / 0.1, fadeOut); break;   // 위아래로 펼쳐짐
+    case 'type': case 'word': {
+      // 속도: 1초에 typeSpeed 글자 (없으면 예전처럼 글자당 0.05초, 최대 1.2초)
+      const chars = Array.from(c.text);
+      const dur = st.typeSpeed ? chars.length / st.typeSpeed : Math.min(1.2, chars.length * 0.05);
+      const k = Math.min(1, dt / Math.max(0.01, dur));
+      if (st.anim === 'type') text = chars.slice(0, Math.max(1, Math.ceil(chars.length * k))).join('');
+      else {   // 단어씩: 그 단어 첫 글자 차례가 오면 단어째로
+        const n = Math.max(1, Math.ceil(chars.length * k));
+        let out = '', i = 0;
+        for (const w of c.text.split(/(\s+)/)) { if (i >= n) break; out += w; i += Array.from(w).length; }
+        text = out.trimEnd() || c.text.trim().split(/\s+/)[0] || '';
+      }
+      alpha = fadeOut; break;
+    }
   }
   if (alpha <= 0) return;
-  const cx = st.x * W, cy = st.y * H + dy;
+  const cx = st.x * W + dx, cy = st.y * H + dy;
   ctx.save();
   ctx.globalAlpha = alpha;
-  if (scale !== 1) { ctx.translate(cx, cy); ctx.scale(scale, scale); ctx.translate(-cx, -cy); }
+  if (blur > 0.3) ctx.filter = `blur(${blur.toFixed(1)}px)`;
+  if (scale !== 1 || sy !== 1) { ctx.translate(cx, cy); ctx.scale(scale, scale * sy); ctx.translate(-cx, -cy); }
   const sp = captionSprite(ctx, W, H, c, st, text, b);
   if (sp) ctx.drawImage(sp.cv, cx - b.w / 2 - sp.m, cy - b.h / 2 - sp.m);
   else {

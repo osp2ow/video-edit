@@ -3,10 +3,24 @@
 // 영상 자체 소리는 각 <video>가 내고(싱크 맞출 때 들으려고), 켜고 끄기·볼륨만 여기서 맞춘다.
 import { Project, barAt, barStart, recAtOf, recKeyOf, MAIN_REC, fadeOf, scheduleFade } from './model';
 
+/** 소프트 리미터 곡선: 입력 ±4(= +12dB)까지 받아서 −3dB 위는 부드럽게 눌러 −1dB(0.891)를 넘지 않게 */
+function softClipCurve() {
+  const N = 8193, R = 4, knee = 0.708, ceil = 0.891, c = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const x = (i / (N - 1)) * 2 * R - R, a = Math.abs(x);
+    const y = a <= knee ? a : knee + (ceil - knee) * Math.tanh((a - knee) / (ceil - knee));
+    c[i] = Math.sign(x) * y;
+  }
+  return c;
+}
+// 곡선 입력 범위가 ±1이라 앞에서 1/4로 줄였다가 곡선에서 4배로 되돌림
+const LIMIT_RANGE = 4;
+
 export class Player {
   ctx: AudioContext | null = null;
   recBuf: AudioBuffer | null = null;
   recGain: GainNode | null = null;
+  recLimit: WaveShaperNode | null = null;
   clickGain: GainNode | null = null;
   extraBufs = new Map<string, AudioBuffer>();   // 추가 녹음본들 (파일 이름 → 소리)
   private srcs: AudioBufferSourceNode[] = [];
@@ -22,7 +36,10 @@ export class Player {
   ensureCtx() {
     if (!this.ctx) {
       this.ctx = new AudioContext({ latencyHint: 'interactive' });
-      this.recGain = this.ctx.createGain(); this.recGain.connect(this.ctx.destination);
+      this.recGain = this.ctx.createGain();
+      // 볼륨을 1배보다 키워도 찢어지지 않게: −3dB까지는 그대로, 그 위는 부드럽게 눌러 −1dB에서 멈춤
+      this.recLimit = this.ctx.createWaveShaper(); this.recLimit.curve = softClipCurve(); this.recLimit.oversample = '2x';
+      this.recGain.connect(this.recLimit); this.recLimit.connect(this.ctx.destination);
       this.clickGain = this.ctx.createGain(); this.clickGain.gain.value = 0.7; this.clickGain.connect(this.ctx.destination);
       this.applyRecGain();
     }
@@ -60,7 +77,8 @@ export class Player {
 
   applyRecGain() {
     const p = this.getProject();
-    if (this.recGain) this.recGain.gain.value = p.recMuted ? 0 : p.recVol;
+    // 리미터 곡선이 입력을 4배로 되돌리므로 여기서는 1/4로 보냄 (최대 +12dB)
+    if (this.recGain) this.recGain.gain.value = p.recMuted ? 0 : Math.min(LIMIT_RANGE, p.recVol) / LIMIT_RANGE;
   }
   /** 영상 소리 켜기·끄기 · 볼륨 (모든 영상 같게) */
   applyVideoMix(els: HTMLVideoElement[]) {

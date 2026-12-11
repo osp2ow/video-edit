@@ -567,3 +567,12 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 /* 타임라인 격자 나누기 */
 .tl-div { display: inline-flex; align-items: center; gap: 5px; }
 .tl-div select { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 7px; padding: 4px 6px; font: inherit; font-size: 12.5px; }
+
+/* 녹음본 볼륨 (dB) · 추천 음량 */
+.rec-vol { display: grid; grid-template-columns: 1fr 58px; align-items: center; gap: 6px; }
+.rec-db { font-size: 12px; text-align: right; color: var(--muted, #9aa); }
+.rec-loud { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; }
+.rec-lufs.good { color: var(--good); }
+.rec-lufs.low { color: var(--warn); }
+.rec-lufs.high { color: var(--warn); }
+.rec-hint { font-size: 11.5px; margin: 2px 0 8px; opacity: 0.8; }

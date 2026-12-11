@@ -1,0 +1,60 @@
+// 녹음본 볼륨 키우기 · 추천 음량(−14 LUFS): 측정값 표시 → 버튼 → 추출한 영상의 음량/최고점을 ffmpeg로 확인
+// 사용법: node test/loudness.mjs 영상.mp4 녹음본.wav
+import { chromium } from 'playwright-core';
+import { execFileSync } from 'child_process';
+const [V, R] = process.argv.slice(2);
+const NM = new URL('../node_modules', import.meta.url).pathname;
+const map = { 'react.production.min.js': NM + '/react/umd/react.production.min.js', 'react-dom.production.min.js': NM + '/react-dom/umd/react-dom.production.min.js', 'pdf.min.js': NM + '/pdfjs-dist/build/pdf.min.js', 'pdf.worker.min.js': NM + '/pdfjs-dist/build/pdf.worker.min.js' };
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell', args: ['--autoplay-policy=no-user-gesture-required'] });
+const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true });
+const page = await ctx.newPage();
+const logs = []; page.on('pageerror', e => logs.push('PAGEERROR ' + e.message));
+await page.route('**/*', r => { const u = r.request().url(); const f = Object.keys(map).find(k => u.endsWith('/' + k)); if (f) return r.fulfill({ path: map[f], contentType: 'application/javascript' }); if (u.startsWith('file:')) return r.continue(); return r.abort(); });
+await page.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
+const ok = (n, c) => console.log(c ? 'ok  ' : 'FAIL', n);
+const P = () => page.evaluate(() => window.__pveTransport.getProject());
+const lufs = f => { const o = execFileSync('sh', ['-c', `ffmpeg -hide_banner -nostats -i "${f}" -map 0:a -af ebur128=peak=true:framelog=quiet -f null - 2>&1 | grep -A20 Summary`]).toString(); return { I: +o.match(/I:\s+(-?[\d.]+)/)[1], TP: +o.match(/Peak:\s+(-?[\d.]+)/)[1] }; };
+await page.setInputFiles('#f-video', V);
+await page.waitForFunction(() => /자동 감지|분석 완료|읽지 못했/.test(document.querySelector('.status')?.textContent || ''), null, { timeout: 60000 });
+await page.setInputFiles('#f-rec', R);
+await page.waitForSelector('#rec-lufs', { timeout: 60000 });
+await page.waitForTimeout(800);
+const shown = await page.locator('#rec-lufs').textContent();
+console.log('shown:', shown, '| db:', await page.locator('#vol-r-db').textContent());
+const src = lufs(R);
+ok(`shown loudness ≈ ffmpeg (${src.I})`, Math.abs(parseFloat(shown.match(/-?[\d.]+/)[0]) - src.I) < 0.6);
+ok('slider max is +12 dB', (await page.locator('#vol-r').getAttribute('max')) === '12');
+// 영상 소리는 끄고 녹음본만
+await page.evaluate(() => window.__pveSet({ videoMuted: true, cycle: { start: 2, end: 14 } }));
+await page.click('#rec-norm'); await page.waitForTimeout(300);
+let p = await P();
+console.log('recVol', p.recVol, (20 * Math.log10(p.recVol)).toFixed(1) + 'dB', '|', await page.locator('.status').textContent(), '|', await page.locator('#rec-lufs').textContent());
+ok('추천 음량: recVol > 1 (볼륨 올림)', p.recVol > 1);
+ok('표시 ≈ −14 LUFS', /−?-?14\.\d|−?-?13\.\d/.test(await page.locator('#rec-lufs').textContent()));
+await page.screenshot({ path: 'test/x_loud.png', clip: await page.locator('#vol-r').evaluate(e => { const r = e.closest('section').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: Math.min(260, r.height) }; }) });
+const exportOnce = async name => {
+  await page.click('.export-btn');
+  await page.click('.modal button:has-text("반복 구간")');
+  await page.click('.modal >> text=720p').catch(() => {});
+  const dlP = page.waitForEvent('download', { timeout: 300000 });
+  await page.evaluate(() => { delete window.showSaveFilePicker; delete window.showDirectoryPicker; });
+  await page.click('text=추출 시작');
+  await page.waitForFunction(() => document.querySelector('.ok-text') || /실패|못 했|오류/.test(document.querySelector('.modal-body')?.textContent || ''), null, { timeout: 300000 });
+  await (await dlP).saveAs(name);
+  await page.keyboard.press('Escape'); await page.click('.modal .close, .modal button:has-text("닫기")').catch(() => {}); await page.waitForTimeout(300);
+  return lufs(name);
+};
+const a = await exportOnce('/home/claude/work/loud/out_norm.mp4');
+console.log('export (추천):', JSON.stringify(a));
+ok('export integrated ≈ −14 LUFS (±1)', Math.abs(a.I + 14) <= 1);
+ok('export true peak ≤ −0.2 dBTP (압축 후에도 안 찢어짐)', a.TP <= -0.2);
+// 최대(+12dB)로 올려도 찢어지지 않음
+await page.evaluate(() => window.__pveSet({ recVol: 3.98 }));
+await page.waitForTimeout(200);
+console.log('db at max:', await page.locator('#vol-r-db').textContent());
+const b = await exportOnce('/home/claude/work/loud/out_max.mp4');
+console.log('export (+12dB):', JSON.stringify(b));
+ok('+12dB: louder than 추천', b.I > a.I + 1);
+ok('+12dB: true peak still ≤ −0.2 dBTP (리미터)', b.TP <= -0.2);
+console.log(logs.join('\n'));
+await browser.close();

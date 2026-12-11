@@ -20,6 +20,7 @@ import { drawCardLayer } from './effects';
 import { Transport } from './transport';
 import { computeColorMatch } from './colormatch';
 import { FxPanel } from './FxPanel';
+import { measureLoudness, recommendGain, TARGET_LUFS, CEIL_DB } from './loudness';
 import { Cloud, CloudStatus, CloudUser, ProjectDoc, TemplateDoc, FileRef, ProjectFiles, refsOf, initCloud, EDIT_SESSION } from './cloud';
 import { LoginScreen, ProjectsPanel, NeededFiles } from './CloudUI';
 
@@ -131,6 +132,7 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
 
   const [videoName, setVideoName] = useState('');
   const [recName, setRecName] = useState('');
+  const [recLoud, setRecLoud] = useState<{ lufs: number; peakDb: number } | null>(null);   // 녹음본 음량 (LUFS · 최고점)
   const [hasVideo, setHasVideo] = useState(false);
   const [vidErr, setVidErr] = useState<string | null>(null);   // 화면을 못 읽은 기준 영상 이름 (안내 상자)
   const [duration, setDuration] = useState(0);
@@ -382,6 +384,17 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
     }
   };
 
+  /** 녹음본에 추천 음량(−14 LUFS) 맞추기 — 꼭대기를 6dB 넘게 눌러야 하면 거기까지만 (소리가 납작해지지 않게) */
+  const recommendRec = () => {
+    const L = recLoud; if (!L || !isFinite(L.lufs)) { setMsg({ kind: 'warn', text: '녹음본 소리가 너무 작거나 비어 있어서 음량을 잴 수 없어요.' }); return; }
+    let g = recommendGain(L.lufs);
+    const maxG = Math.pow(10, (CEIL_DB + 6 - L.peakDb) / 20);
+    const capped = g > maxG; if (capped) g = maxG;
+    g = Math.round(Math.min(4, g) * 100) / 100;
+    setProject({ recVol: g, recMuted: false });
+    const db = 20 * Math.log10(g), out = L.lufs + db;
+    setMsg({ kind: 'ok', text: `녹음본 볼륨 ${db >= 0 ? '+' : ''}${db.toFixed(1)}dB → 약 ${out.toFixed(1)} LUFS` + (capped ? ' (더 올리면 소리가 납작해져서 여기까지만 올렸어요)' : ' (인스타·유튜브 추천 음량)') });
+  };
   const loadRec = async (file: File) => {
     const w = wantRef.current;   // 다른 녹음본으로 바꾸면 다시 자동 계산 (다시 연 프로젝트의 원래 파일이면 그대로)
     if ((recName && recName !== file.name) || (w?.recName && w.recName !== file.name)) {
@@ -403,6 +416,8 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
       const mono = await decodeMono(ab1);
       const tr = analyzeTrack(mono);
       await playerRef.current!.loadRec(ab2);
+      const rb = playerRef.current!.recBuf;
+      setRecLoud(rb ? measureLoudness(rb) : null);
       setMsg({ kind: 'ok', text: '녹음본 분석 완료' });
       setRTrack(tr);
       cloudUpload('rec', file);
@@ -1154,7 +1169,7 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
     if (v.src) { URL.revokeObjectURL(v.src); v.removeAttribute('src'); v.load(); }
     masterFile.current = null;
     setVideoName(''); setHasVideo(false); setDuration(0); setVTrack(null);
-    setRecName(''); setRTrack(null); playerRef.current?.clearRec();
+    setRecName(''); setRTrack(null); setRecLoud(null); playerRef.current?.clearRec();
     setSheet(null); setSheetPages(0);
     anglesRef.current.forEach(a => { a.video.pause(); URL.revokeObjectURL(a.video.src); a.video.remove(); });
     setAngles([]);
@@ -2078,8 +2093,8 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
           <h2>소리</h2>
           <TrackRow label="영상 소리" color="var(--wave-v)" on={!project.videoMuted} vol={project.videoVol} disabled={!videoName}
             onToggle={() => setProject({ videoMuted: !project.videoMuted })} onVol={v => setProject({ videoVol: v })} id="vol-v" />
-          <TrackRow label="녹음본" color="var(--wave-r)" on={!project.recMuted} vol={project.recVol} disabled={!recName}
-            onToggle={() => setProject({ recMuted: !project.recMuted })} onVol={v => setProject({ recVol: v })} id="vol-r" />
+          <RecVolRow on={!project.recMuted} vol={project.recVol} disabled={!recName} loud={recLoud}
+            onToggle={() => setProject({ recMuted: !project.recMuted })} onVol={v => setProject({ recVol: v })} onRecommend={recommendRec} />
           <div className="field">
             <label>녹음본 싱크</label>
             <div className="row">
@@ -2543,6 +2558,39 @@ function ReplaceBtn(p: { id: string; accept: string; onFile: (f: File) => void }
       바꾸기
       <input id={p.id} type="file" accept={p.accept} hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) p.onFile(f); }} />
     </label>
+  );
+}
+
+/** 녹음본 볼륨: dB로 조절 (−30 ~ +12dB) · 추천 음량 버튼 · 지금 음량 표시 */
+function RecVolRow(p: { on: boolean; vol: number; disabled: boolean; loud: { lufs: number; peakDb: number } | null; onToggle: () => void; onVol: (v: number) => void; onRecommend: () => void }) {
+  const MIN = -30, MAX = 12;
+  const db = p.vol > 0 ? Math.max(MIN, Math.min(MAX, 20 * Math.log10(p.vol))) : MIN;
+  const off = p.disabled || !p.on;
+  const L = p.loud && isFinite(p.loud.lufs) ? p.loud : null;
+  const out = L ? L.lufs + 20 * Math.log10(Math.max(1e-4, p.vol)) : null;
+  const over = L ? L.peakDb + 20 * Math.log10(Math.max(1e-4, p.vol)) - CEIL_DB : 0;   // 리미터가 누르는 양 (대략)
+  const lvl = out == null ? '' : out < TARGET_LUFS - 3 ? 'low' : out > TARGET_LUFS + 2 ? 'high' : 'good';
+  return (
+    <>
+      <div className={`track ${p.disabled ? 'off' : ''}`}>
+        <button type="button" className={`tbtn ${p.on ? 'on' : ''}`} style={{ ['--c' as any]: 'var(--wave-r)' }} onClick={p.onToggle} disabled={p.disabled} aria-pressed={p.on}>
+          {p.on ? '켜짐' : '꺼짐'}
+        </button>
+        <label htmlFor="vol-r" className="tlabel">녹음본</label>
+        <div className="rec-vol">
+          <input id="vol-r" type="range" min={MIN} max={MAX} step="0.5" value={db} disabled={off} aria-label="녹음본 볼륨 (dB)"
+            onChange={e => { const d = parseFloat(e.target.value); p.onVol(d <= MIN ? 0 : Math.round(Math.pow(10, d / 20) * 1000) / 1000); }}
+            onDoubleClick={() => p.onVol(1)} title="두 번 누르면 0dB(원래 크기)" />
+          <output className="mono rec-db" id="vol-r-db">{p.vol <= 0 ? '−∞' : (db > 0 ? '+' : db < 0 ? '−' : '') + Math.abs(db).toFixed(1)}dB</output>
+        </div>
+      </div>
+      <div className="rec-loud">
+        <button type="button" className="btn sm" id="rec-norm" disabled={off || !L} onClick={p.onRecommend} title="인스타·유튜브가 맞춰 트는 음량(−14 LUFS)으로 녹음본 볼륨을 자동으로 맞춰요">🎯 추천 음량 맞추기</button>
+        {L && out != null && <span className={`chip rec-lufs ${lvl}`} id="rec-lufs">지금 약 {out.toFixed(1)} LUFS</span>}
+        {L && over > 0.5 && !off && <span className="note">꼭대기 {over.toFixed(1)}dB 자동으로 누름</span>}
+      </div>
+      <p className="hint rec-hint">추천: <b>−14 LUFS</b> (인스타·유튜브 기준) · 최고점 −1dB 아래. 더 크게 올려도 찢어지지 않게 자동으로 눌러 줘요.</p>
+    </>
   );
 }
 

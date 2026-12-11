@@ -1,5 +1,6 @@
 // MP4 추출: 미리보기와 같은 렌더러로 프레임을 그려 WebCodecs로 인코딩한다.
 // 영상 프레임은 실제 재생하면서 받아온다(영상 길이만큼 걸림) — HEVC 영상을 프레임마다 탐색하면 훨씬 느리기 때문.
+import { limitBuffer } from './loudness';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { CardLayout, Project, Ratio } from './model';
 import { SheetData } from './sheet';
@@ -178,6 +179,8 @@ export async function mixAudio(inp: ExportInput, start: number, end: number): Pr
     placeAt(b, 0, start - c.at, end - start, p.recVol, tr.in, tr.out, { TS: c.at + tr.in, TE: c.at + tr.out, f: fadeOf(p, recKeyOf(c), tr.out - tr.in) });
   }
   const out = await ctx.startRendering();
+  // 볼륨을 키워서 꼭대기가 넘치면 −1dB에 맞춰 부드럽게 누름 (넘치지 않으면 손대지 않음)
+  limitBuffer(out);
   // 시작·끝 10ms 페이드 (딸깍 소리 방지)
   const f = Math.min(480, Math.floor(len / 4));
   for (let c = 0; c < 2; c++) {

@@ -1,4 +1,4 @@
-// 썸네일 만들기: 기준 영상 한 장면 + 추가 이미지(로고·사진) + 제목 글자 → PNG
+// 썸네일 만들기: 기준 영상 한 장면(또는 사진만) + 추가 이미지(로고·사진) + 제목 글자 → PNG
 import { Project, Ratio, getFx, fmtTime, RATIO_ASCII, RATIOS, RATIO_LABEL, NEUTRAL_FILTER } from './model';
 import { filterCss } from './effects';
 import { retouchFaces } from './face';
@@ -10,7 +10,7 @@ const { useState, useRef, useEffect } = React;
 interface Props {
   cloud?: { getPref(k: string): Promise<any>; setPref(k: string, v: any): Promise<void> } | null;
   onClose: () => void;
-  src: string;            // 기준 영상 주소
+  src?: string;           // 기준 영상 주소 (없으면 사진만으로 만들기)
   time: number;           // 처음 고를 장면 (지금 위치)
   duration: number;
   project: Project;
@@ -102,7 +102,8 @@ export function ThumbDialog(p: Props) {
       const el = new Image();
       el.onload = () => {
         const id = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-        setImgs(xs => [...xs, { id, name: f.name, el, x: 0.5, y: 0.42 + (xs.length % 3) * 0.08, w: 0.35, a: 1, bg: false }]);
+        // 영상 없이 만들 때 첫 사진은 배경(화면 가득)으로
+        setImgs(xs => [...xs, { id, name: f.name, el, x: 0.5, y: 0.42 + (xs.length % 3) * 0.08, w: 0.35, a: 1, bg: !hasVid && !xs.some(x => x.bg) }]);
         setSelImg(id);
       };
       el.onerror = () => setMsg(`${f.name}을(를) 그림으로 읽지 못했어요.`);
@@ -110,6 +111,8 @@ export function ThumbDialog(p: Props) {
     }
   };
   const [msg, setMsg] = useState('');
+  const hasVid = !!p.src;
+  const [dropOn, setDropOn] = useState(false);
   const cvs = useRef<Partial<Record<Ratio, HTMLCanvasElement | null>>>({});
   const vid = useRef<HTMLVideoElement | null>(null);
   const [guide, setGuide] = useState(true);
@@ -147,6 +150,7 @@ export function ThumbDialog(p: Props) {
 
   // 장면 고르기용 영상 (편집 화면 재생에는 영향 없음)
   useEffect(() => {
+    if (!p.src) return;
     const v = document.createElement('video');
     v.muted = true; v.preload = 'auto'; v.playsInline = true; v.src = p.src;
     v.addEventListener('loadeddata', () => { v.currentTime = p.time; });
@@ -189,6 +193,13 @@ export function ThumbDialog(p: Props) {
       ctx.filter = filterCss(fx.filterOn === false ? NEUTRAL_FILTER : fx.filter); ctx.drawImage(v, x, y, dw, dh); ctx.filter = 'none';
       ctx.restore();
       retouchFaces(ctx, W, H, fx.face);
+    } else if (!hasVid && !savingRef.current) {   // 사진만으로 만들 때, 아직 배경 사진이 없으면 안내
+      ctx.fillStyle = '#17150f'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const b0 = Math.min(W, H);
+      ctx.font = `700 ${b0 * 0.05}px sans-serif`; ctx.fillText('사진을 올려 주세요', W / 2, H / 2 - b0 * 0.04);
+      ctx.font = `500 ${b0 * 0.03}px sans-serif`; ctx.fillStyle = 'rgba(255,255,255,0.38)';
+      ctx.fillText('여기로 끌어다 놓거나 오른쪽 「사진 올리기」', W / 2, H / 2 + b0 * 0.04);
     }
     if (s.shade && (s.title || s.sub)) {
       const g = s.pos === 'top' ? ctx.createLinearGradient(0, 0, 0, H * 0.55) : s.pos === 'bottom' ? ctx.createLinearGradient(0, H, 0, H * 0.45) : null;
@@ -298,6 +309,7 @@ export function ThumbDialog(p: Props) {
   };
 
   const save = async () => {
+    if (!hasVid && !imgs.length) { setMsg('먼저 사진을 올려 주세요.'); return; }
     savingRef.current = true;   // 저장할 그림에는 잘리는 곳 표시를 빼고 그림
     draw();
     const base = (p.projectTitle?.trim() || p.videoName.replace(/\.[^.]+$/, '')).replace(/[\\/:*?"<>|]+/g, ' ').trim() || '썸네일';
@@ -325,7 +337,10 @@ export function ThumbDialog(p: Props) {
           <button type="button" className="btn ghost sm" onClick={p.onClose}>닫기</button>
         </div>
         <div className="thumb-body">
-          <div className="thumb-view">
+          <div className={`thumb-view ${dropOn ? 'drop-on' : ''}`}
+            onDragOver={e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); e.stopPropagation(); setDropOn(true); } }}
+            onDragLeave={() => setDropOn(false)}
+            onDrop={e => { e.preventDefault(); e.stopPropagation(); setDropOn(false); addImages(e.dataTransfer.files); }}>
             {sel.map(r => (
               <figure key={r} className={`thumb-item ${focus === r && sel.length > 1 ? 'focus' : ''}`}>
                 <canvas ref={el => { cvs.current[r] = el; }} onPointerDown={onDown(r)} onPointerMove={onMove} onPointerUp={() => { drag.current = null; imgDrag.current = null; }} aria-label={`${RATIO_LABEL[r]} 썸네일 미리보기 (끌어서 위치 옮기기)`} />
@@ -344,10 +359,18 @@ export function ThumbDialog(p: Props) {
                 ))}
               </div>
             </div>
-            <div className="field">
-              <label htmlFor="th-t">장면 <span className="mono dim">{fmtTime(t)}</span></label>
-              <input id="th-t" type="range" min={0} max={Math.max(0.1, p.duration - 0.05)} step={0.04} value={t} onChange={e => setT(parseFloat(e.target.value))} />
-            </div>
+            {hasVid ? (
+              <div className="field">
+                <label htmlFor="th-t">장면 <span className="mono dim">{fmtTime(t)}</span></label>
+                <input id="th-t" type="range" min={0} max={Math.max(0.1, p.duration - 0.05)} step={0.04} value={t} onChange={e => setT(parseFloat(e.target.value))} />
+              </div>
+            ) : (
+              <div className="field photo-only">
+                <label>사진으로 만들기 <span className="dim small">영상 없이 사진 한 장으로</span></label>
+                <label className="btn accent" htmlFor="th-img" id="th-photo">📷 사진 올리기</label>
+                <span className="dim small">첫 사진이 배경(화면 가득)이 되고, 더 올린 사진·로고는 위에 얹혀요. 끌어서 위치, 확대로 크기를 맞추세요.</span>
+              </div>
+            )}
             <div className="field">
               <label htmlFor="th-z">확대{sel.length > 1 ? ` · ${RATIO_LABEL[focus]}` : ''} <span className="mono dim">{Math.round(zoom * 100)}%</span></label>
               <input id="th-z" type="range" min={1} max={3} step={0.01} value={zoom} onChange={e => setView(focus, { zoom: parseFloat(e.target.value) })} />
@@ -363,12 +386,12 @@ export function ThumbDialog(p: Props) {
                       <div className="row tight">
                         <img src={m.el.src} alt="" />
                         <span className="small ell" title={m.name}>{m.name}</span>
-                        <button type="button" className="link small danger" onClick={e => { e.stopPropagation(); setImgs(xs => xs.filter(x => x.id !== m.id)); if (selImg === m.id) setSelImg(null); }}>빼기</button>
+                        <button type="button" className="link small danger" onClick={e => { e.stopPropagation(); setImgs(xs => { const rest = xs.filter(x => x.id !== m.id); return !hasVid && m.bg && rest.length && !rest.some(x => x.bg) ? rest.map((x, i) => i === 0 ? { ...x, bg: true } : x) : rest; }); if (selImg === m.id) setSelImg(null); }}>빼기</button>
                       </div>
                       {selImg === m.id && <>
                         {!m.bg && <label className="small">크기 <input type="range" min={0.04} max={1.2} step={0.005} value={m.w} onChange={e => setImg(m.id, { w: parseFloat(e.target.value) })} /></label>}
                         <label className="small">투명도 <input type="range" min={0.1} max={1} step={0.01} value={m.a} onChange={e => setImg(m.id, { a: parseFloat(e.target.value) })} /></label>
-                        <label className="switch small"><input type="checkbox" checked={m.bg} onChange={e => setImg(m.id, { bg: e.target.checked })} /><span>배경으로 (영상 장면 대신 화면 가득)</span></label>
+                        <label className="switch small"><input type="checkbox" checked={m.bg} onChange={e => setImg(m.id, { bg: e.target.checked })} /><span>{hasVid ? '배경으로 (영상 장면 대신 화면 가득)' : '배경으로 (화면 가득)'}</span></label>
                       </>}
                     </li>
                   ))}

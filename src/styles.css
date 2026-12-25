@@ -576,3 +576,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .rec-lufs.low { color: var(--warn); }
 .rec-lufs.high { color: var(--warn); }
 .rec-hint { font-size: 11.5px; margin: 2px 0 8px; opacity: 0.8; }
+/* 썸네일: 사진만으로 만들기 · 끌어다 놓기 */
+.thumb-view.drop-on { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.photo-only { gap: 6px; }
+.photo-only .btn { justify-self: start; }

@@ -27,6 +27,7 @@
 - 테스트: `test/*.mjs` (Playwright, 헤드리스 크롬). 테스트용 영상·악보·녹음 파일은 저장소에 없음
 
 ## 최근 완료
+- 사진만으로 썸네일: 영상 없이도 [썸네일] 버튼이 켜짐, ThumbDialog src 선택 사항 — 첫 사진이 배경(화면 가득), 미리보기에 사진 끌어다 놓기(편집 화면 악보로 안 넘어가게 막음) · test/thumbphoto.mjs
 - 녹음본 볼륨 키우기 + 추천 음량: 볼륨을 dB로(−30~+12dB) 조절, 🎯 추천 음량 맞추기(−14 LUFS, BS.1770 측정 src/loudness.ts), 재생은 WaveShaper 소프트 리미터(−1dB), 추출은 진짜 최고점 리미터(−1.5dBTP 목표 → 실측 −1.0dBTP) · test/loudness.mjs
 - 12/12 자막 ① 타임라인 자막 줄: 겹친 자막은 위아래 칸(최대 4칸, 칸 높이 22px)으로 — laneOf(시작 순, 비는 첫 칸), setCapLanes가 CROW·K_Y·F_Y·ROWS_Y(이제 let)를 바꿔 아래 줄들이 내려감(geo()에서 매번). captionAt(clientX, clientY)는 누른 칸의 자막만. ② 글자 크기를 자막마다: CAP_SHARED에서 size 빠짐 → c.style.size, 자막 패널 크기 위 [크기: 이 자막만 / 모든 자막에](sizeScope, 기본 이 자막만; '모든 자막에'는 공통 크기 + 자막별 크기 지움). ③ 타자·단어씩 속도 CaptionStyle.typeSpeed(1초 글자 수, 없으면 예전 글자당 0.05초·최대 1.2초) — 자막 패널 등장 효과 아래 슬라이더. ④ 등장 효과 추가: 위에서·왼쪽에서·오른쪽에서·확대·통통·흐림→선명·흔들림·펼치기·단어씩 (render.drawCaption switch). 점검 훅 `__pveSet(patch)`, `node test/captions2.mjs grad.mp4 [폴더]`
 - 12/02 타임라인 격자(로직 Division처럼): 도구줄 [격자 자동/1/4/1/8/1/12 셋잇단/1/16/1/24 셋잇단] (localStorage pve.division, 박자와 안 맞는 건 비활성). snapUnit이 고른 격자 칸(마디 ÷ beatsPerBar×d/beatUnit) — 너무 축소돼 칸이 4px보다 좁으면 박. 박보다 잘게 나눈 선을 snapUnit대로 그림(자동이면 확대한 만큼): 8분 자리 조금 진하게, 셋잇단은 주황빛. unitName에 셋잇단 이름. 새 코드표(placeChord)는 격자를 골랐으면 재생 위치를 그 칸에 맞춰 시작·앞 코드표도 거기서 끝(model.snapDiv·divisionPerBar). 주의: p.beatUnit은 기본값이 없음(undefined = 4). 점검 `node test/division.mjs 영상 [폴더]`

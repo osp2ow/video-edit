@@ -2238,7 +2238,7 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
           </div>
           <button type="button" className="btn accent export-btn" onClick={() => { transportRef.current?.pause(); setExportOpen(true); }} disabled={!hasVideo}>MP4 추출</button>
           <button type="button" className="btn ghost fs-btn" onClick={toggleFs} disabled={!hasVideo} title="미리보기 전체화면" aria-label="전체화면">⛶</button>
-          <button type="button" className="btn thumb-btn" onClick={() => { transportRef.current?.pause(); setThumbOpen(true); }} disabled={!hasVideo}>썸네일</button>
+          <button type="button" className="btn thumb-btn" onClick={() => { transportRef.current?.pause(); setThumbOpen(true); }} title={hasVideo ? '영상 장면으로 썸네일 만들기' : '영상 없이 사진만으로 썸네일 만들기'}>썸네일</button>
           <div className="barpos">
             {bb.bar >= 1 ? <><b className="mono">{bb.bar}</b><span>마디</span><b className="mono">{bb.beat + 1}</b><span>박</span></>
               : <span>카운트인 <b className="mono">{bb.beat + 1}</b></span>}
@@ -2439,8 +2439,9 @@ export function App({ cloud, user, admin }: { cloud: Cloud | null; user: CloudUs
           onDelete={deleteProjectFull} onClearFiles={clearProjectFiles} />
       )}
 
-      {thumbOpen && videoRef.current && (
-        <ThumbDialog cloud={cloud && user ? cloud : null} onClose={() => setThumbOpen(false)} src={videoRef.current.src} time={videoRef.current.currentTime || 0}
+      {thumbOpen && (
+        <ThumbDialog cloud={cloud && user ? cloud : null} onClose={() => setThumbOpen(false)}
+          src={hasVideo && videoRef.current?.src ? videoRef.current.src : undefined} time={videoRef.current?.currentTime || 0}
           duration={duration} project={project} ratio={ratio} videoName={videoName} projectTitle={title}
           flipOf={r => { const x = getXf(projRef.current, r, MAIN); return { x: !!x.flipX, y: !!x.flipY }; }}
           hasSheet={!!sheet?.bars.length} hasChord={(project.captions || []).some(c => c.chord) || !!sheet?.tab?.length}

@@ -51,5 +51,34 @@ const dlP = page.waitForEvent('download', { timeout: 15000 });
 await page.click('.thumb-modal .btn.accent.wide');
 const dl = await dlP; const out = '/home/claude/work/th/' + dl.suggestedFilename(); await dl.saveAs(out);
 console.log('saved', dl.suggestedFilename(), out);
+
+// 바꾸기: 배경 사진을 로고 그림으로 → 자리·배경 설정 그대로, 그림만 바뀜
+await page.locator('.thumb-imgs li').first().click();
+const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.thumb-imgs li').first().locator('.img-swap').click()]);
+await fc.setFiles(LOGO); await page.waitForTimeout(400);
+const names = await page.locator('.thumb-imgs li .ell').allTextContents();
+console.log('names after swap', names);
+ok('바꾸기: first item now logo.png and still 배경', names[0] === 'logo.png' && await page.locator('.thumb-imgs li').first().locator('.chip').count() === 1);
+ok('바꾸기: still 2 images', await page.locator('.thumb-imgs li').count() === 2);
+// 미리보기 빈 곳을 누르면 배경 사진이 골라지고 → Delete 키로 빼기
+const cv = page.locator('.thumb-modal canvas').first(); const bb = await cv.boundingBox();
+await page.mouse.click(bb.x + bb.width * 0.15, bb.y + bb.height * 0.85);
+ok('clicking background selects bg photo', await page.locator('.thumb-imgs li.on .chip').count() === 1);
+await page.keyboard.press('Delete'); await page.waitForTimeout(200);
+ok('Delete key removed it (1 left)', await page.locator('.thumb-imgs li').count() === 1);
+ok('remaining photo became 배경', await page.locator('.thumb-imgs li .chip').count() === 1);
+await page.locator('.img-del').first().click(); await page.waitForTimeout(200);
+ok('✕ 빼기 removes the last one', await page.locator('.thumb-imgs li').count() === 0);
+// 처음 설정으로: 한 번 더 묻고, 되돌리기
+await page.click('.thumb-modal .seg button:has-text("4:5")');   // 비율 2개
+await page.fill('#th-sub', 'Drum Cover · 테스트');
+await page.click('text=이 설정을 기본값으로');
+await page.click('#th-reset');
+ok('reset asks first', await page.locator('#th-reset-yes').isVisible());
+await page.click('#th-reset-yes'); await page.waitForTimeout(200);
+ok('reset cleared 부제', (await page.inputValue('#th-sub')) === '');
+await page.click('#th-undo'); await page.waitForTimeout(200);
+ok('되돌리기 restores 부제 and saved default', (await page.inputValue('#th-sub')) === 'Drum Cover · 테스트' && (await page.evaluate(() => localStorage.getItem('pve.thumbDefaults') || '')).includes('테스트'));
+await page.screenshot({ path: 'test/x_thumbphoto2.png' });
 console.log(logs.join('\n'));
 await browser.close();

@@ -112,13 +112,35 @@ export function ThumbDialog(p: Props) {
   };
   const [msg, setMsg] = useState('');
   const hasVid = !!p.src;
+  /** 사진 빼기 — 사진만으로 만들 때 배경을 빼면 남은 첫 장이 배경 */
+  const removeImg = (id: string) => {
+    setImgs(xs => {
+      const m = xs.find(x => x.id === id), rest = xs.filter(x => x.id !== id);
+      return !hasVid && m?.bg && rest.length && !rest.some(x => x.bg) ? rest.map((x, i) => i === 0 ? { ...x, bg: true } : x) : rest;
+    });
+    setSelImg(s => s === id ? null : s);
+  };
+  /** 사진 바꾸기 — 자리·크기·투명도·배경 설정은 그대로, 그림만 새 파일로 */
+  const swapRef = useRef<string | null>(null);
+  const swapImg = (id: string, f: File | undefined) => {
+    if (!f) return;
+    const el = new Image();
+    el.onload = () => { setImgs(xs => xs.map(x => x.id === id ? { ...x, el, name: f.name } : x)); setSelImg(id); setMsg(`${f.name}(으)로 바꿨어요.`); };
+    el.onerror = () => setMsg(`${f.name}을(를) 그림으로 읽지 못했어요.`);
+    el.src = URL.createObjectURL(f);
+  };
   const [dropOn, setDropOn] = useState(false);
   const cvs = useRef<Partial<Record<Ratio, HTMLCanvasElement | null>>>({});
   const vid = useRef<HTMLVideoElement | null>(null);
   const [guide, setGuide] = useState(true);
   const savingRef = useRef(false);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.code === 'Escape' && !savingRef.current) { e.stopPropagation(); p.onClose(); } };
+    const k = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && !savingRef.current) { e.stopPropagation(); p.onClose(); return; }
+      const tg = e.target as HTMLElement | null;
+      const typing = !!tg && (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName) && !/^(range|checkbox|button)$/.test((tg as HTMLInputElement).type || '')) || !!tg?.isContentEditable;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && st.current.selImg) { e.preventDefault(); e.stopPropagation(); removeImg(st.current.selImg); }
+    };
     window.addEventListener('keydown', k, true);
     return () => window.removeEventListener('keydown', k, true);
   }, []);
@@ -141,12 +163,29 @@ export function ThumbDialog(p: Props) {
     try { await p.cloud?.setPref('thumbDefaults', d); } catch {}
     setMsg('지금 설정을 기본값으로 저장했어요. 다음에 썸네일을 열면 이 설정으로 시작해요.');
   };
+  const [askReset, setAskReset] = useState(false);
+  const [undo, setUndo] = useState<Defaults | null>(null);
+  const curDefaults = (): Defaults => ({ sub, font, color, size, pos, shade, tw, sw, showSheet, showChord, ratio: sel[0], ratios: sel });
   const resetDefaults = async () => {
+    setAskReset(false);
+    // 지우기 전에 지금 화면 설정을 백업 (되돌리기 · 다른 PC에서도 '되돌리기' 가능)
+    const bak = curDefaults();
+    try { localStorage.setItem(DKEY + '.bak', JSON.stringify(bak)); } catch {}
+    try { await p.cloud?.setPref('thumbDefaultsBak', bak); } catch {}
     try { localStorage.removeItem(DKEY); } catch {}
     try { await p.cloud?.setPref('thumbDefaults', null); } catch {}
-    apply(FACTORY); setRatios([p.ratio]);
-    setMsg('처음 기본값으로 되돌렸어요.');
+    apply(FACTORY); setRatios([p.ratio]); setUndo(bak);
+    setMsg('처음 기본값으로 되돌렸어요. 실수였다면 [되돌리기]를 누르세요.');
   };
+  const undoReset = async (d: Defaults) => {
+    apply(d);
+    try { localStorage.setItem(DKEY, JSON.stringify(d)); } catch {}
+    try { await p.cloud?.setPref('thumbDefaults', d); } catch {}
+    setUndo(null); setMsg('예전 기본값을 다시 살렸어요.');
+  };
+  // 예전에 '처음 설정으로'를 누른 적이 있으면 그때 백업을 찾아 둠
+  const [lastBak, setLastBak] = useState<Defaults | null>(() => { try { const v = localStorage.getItem(DKEY + '.bak'); return v ? { ...FACTORY, ...JSON.parse(v) } : null; } catch { return null; } });
+  useEffect(() => { p.cloud?.getPref('thumbDefaultsBak').then(v => { if (v) setLastBak({ ...FACTORY, ...v }); }).catch(() => {}); }, []);
 
   // 장면 고르기용 영상 (편집 화면 재생에는 영향 없음)
   useEffect(() => {
@@ -291,7 +330,7 @@ export function ThumbDialog(p: Props) {
         setSelImg(m.id); imgDrag.current = { id: m.id, mode: corner ? 'size' : 'move', x: e.clientX, y: e.clientY, m0: m, r }; return;
       }
     }
-    setSelImg(null);
+    setSelImg([...imgs].reverse().find(m => m.bg)?.id || null);
     drag.current = { r, x: e.clientX, y: e.clientY, pan: views[r].pan };
   };
   const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -376,9 +415,10 @@ export function ThumbDialog(p: Props) {
               <input id="th-z" type="range" min={1} max={3} step={0.01} value={zoom} onChange={e => setView(focus, { zoom: parseFloat(e.target.value) })} />
             </div>
             <div className="field">
-              <label><span style={{ whiteSpace: 'nowrap' }}>이미지</span> <span className="dim small">로고·사진 · 끌어서 옮기기 · 모서리로 크기</span></label>
+              <label><span style={{ whiteSpace: 'nowrap' }}>이미지</span> <span className="dim small">끌어서 옮기기 · 모서리로 크기 · 고르고 Delete로 빼기</span></label>
               <label className="btn sm" htmlFor="th-img">+ 이미지 추가</label>
               <input id="th-img" type="file" accept="image/*" multiple hidden onChange={e => { addImages(e.target.files); e.target.value = ''; }} />
+              <input id="th-swap" type="file" accept="image/*" hidden onChange={e => { if (swapRef.current) swapImg(swapRef.current, e.target.files?.[0]); e.target.value = ''; }} />
               {imgs.length > 0 && (
                 <ul className="thumb-imgs">
                   {imgs.map(m => (
@@ -386,7 +426,9 @@ export function ThumbDialog(p: Props) {
                       <div className="row tight">
                         <img src={m.el.src} alt="" />
                         <span className="small ell" title={m.name}>{m.name}</span>
-                        <button type="button" className="link small danger" onClick={e => { e.stopPropagation(); setImgs(xs => { const rest = xs.filter(x => x.id !== m.id); return !hasVid && m.bg && rest.length && !rest.some(x => x.bg) ? rest.map((x, i) => i === 0 ? { ...x, bg: true } : x) : rest; }); if (selImg === m.id) setSelImg(null); }}>빼기</button>
+                        {m.bg && <span className="chip tiny">배경</span>}
+                        <button type="button" className="btn sm img-swap" title="다른 사진으로 바꾸기 (자리·크기는 그대로)" onClick={e => { e.stopPropagation(); swapRef.current = m.id; (document.getElementById('th-swap') as HTMLInputElement | null)?.click(); }}>바꾸기</button>
+                        <button type="button" className="btn sm danger img-del" title="이 사진 빼기 (사진을 고르고 Delete 키로도 돼요)" onClick={e => { e.stopPropagation(); removeImg(m.id); }}>✕ 빼기</button>
                       </div>
                       {selImg === m.id && <>
                         {!m.bg && <label className="small">크기 <input type="range" min={0.04} max={1.2} step={0.005} value={m.w} onChange={e => setImg(m.id, { w: parseFloat(e.target.value) })} /></label>}
@@ -455,8 +497,17 @@ export function ThumbDialog(p: Props) {
             <button type="button" className="btn accent wide" onClick={save}>{sel.length > 1 ? `PNG ${sel.length}장 저장` : 'PNG 저장'}</button>
             <div className="row tight">
               <button type="button" className="btn sm" onClick={saveDefaults} title="제목을 뺀 지금 설정(비율·부제·글꼴·굵기·색·크기·위치)을 기본값으로">이 설정을 기본값으로</button>
-              <button type="button" className="link small" onClick={resetDefaults}>처음 설정으로</button>
+              {askReset ? (
+                <span className="row tight reset-ask">
+                  <span className="small">저장한 기본값이 지워져요. 정말요?</span>
+                  <button type="button" className="btn sm danger" id="th-reset-yes" onClick={resetDefaults}>지우기</button>
+                  <button type="button" className="btn sm" onClick={() => setAskReset(false)}>취소</button>
+                </span>
+              ) : <button type="button" className="link small" id="th-reset" onClick={() => setAskReset(true)}>처음 설정으로</button>}
             </div>
+            {(undo || lastBak) && !askReset && (
+              <button type="button" className="btn sm" id="th-undo" onClick={() => undoReset((undo || lastBak)!)} title="'처음 설정으로' 누르기 전 설정으로">↩ 지우기 전 기본값으로 되돌리기</button>
+            )}
             {msg && <p className="note">{msg}</p>}
           </div>
         </div>

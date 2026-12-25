@@ -580,3 +580,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .thumb-view.drop-on { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .photo-only { gap: 6px; }
 .photo-only .btn { justify-self: start; }
+.thumb-imgs .img-swap, .thumb-imgs .img-del { padding: 2px 8px; font-size: 12px; flex: none; }
+.thumb-imgs .chip.tiny { font-size: 10.5px; padding: 1px 6px; flex: none; }
+.reset-ask { flex-wrap: wrap; }
